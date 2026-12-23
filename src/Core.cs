@@ -9,6 +9,58 @@ namespace HanEngAuto
     /// <summary>입력 위치 표시의 계산 (화면과 무관해서 테스트 가능)</summary>
     public static class CaretMath
     {
+        /// <summary>
+        /// 캐럿 주변 픽셀(w*h, 위아래 above 만큼 여유)에서 캐럿 세로선을 찾음. x 근처(-1 ~ +2)에서 시작하고 폭 1~4, 캐럿 높이만큼만 이어진 한 가지 색.
+        /// 글자 획(l, ㅣ)은 캐럿보다 짧고, 입력칸 테두리는 위아래로 더 길어서 걸러짐.
+        /// </summary>
+        public static bool FindLine(int[] px, int w, int h, int above, int x, out int start, out int width)
+        {
+            start = width = 0;
+            int len = h - above * 2, y0 = above + len * 15 / 100, y1 = above + len * 85 / 100, mid = (y0 + y1) / 2, best = int.MaxValue;
+            for (int s = x - 1; s <= x + 2; s++)
+            {
+                int c = px[mid * w + s];
+                int e = s;
+                while (e < w - 1 && e - s < 5 && Solid(px, w, e, y0, y1, c)) e++;
+                if (e == s || e - s > 4) continue;
+                int left = 0, right = 0;
+                for (int y = y0; y < y1; y++)
+                {
+                    if (Far(px[y * w + s - 1], c)) left++;
+                    if (Far(px[y * w + e], c)) right++;
+                }
+                if (left * 10 < (y1 - y0) * 6 || right * 10 < (y1 - y0) * 6) continue;   // 양옆과 색이 달라야 선
+                if (!Far(px[s], c) || !Far(px[(h - 1) * w + s], c)) continue;                // 캐럿보다 길면 테두리
+                int d = Math.Abs(s - x);
+                if (d < best) { best = d; start = s; width = e - s; }
+            }
+            return width > 0;
+        }
+
+        static bool Solid(int[] px, int w, int x, int y0, int y1, int c)
+        {
+            for (int y = y0; y < y1; y++) if (Diff(px[y * w + x], c) > 40) return false;
+            return true;
+        }
+        static bool Far(int a, int b) { return Diff(a, b) > 90; }
+        static int Diff(int a, int b) { return Math.Abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.Abs((a & 255) - (b & 255)); }
+
+        /// <summary>글자 영역 높이가 배율(k)을 곱하지 않은 값인지: 한 줄 높이 line(배율 100%)과 line*k 중 어느 쪽에 가까운가</summary>
+        public static bool Unscaled(double height, double line, double k) { return height < line * Math.Sqrt(k); }
+
+        /// <summary>창 안 캐럿 좌표(그 창이 아는 배율 기준) → 실제 화면 픽셀. k: Windows 가 창을 늘려(줄여) 그리는 비율</summary>
+        public static Rectangle Stretch(Rectangle c, Point origin, double k)
+        {
+            int l = origin.X + (int)Math.Floor(c.Left * k), t = origin.Y + (int)Math.Floor(c.Top * k);
+            return Rectangle.FromLTRB(l, t, Math.Max(l + 1, origin.X + (int)Math.Ceiling(c.Right * k)), Math.Max(t + 1, origin.Y + (int)Math.Ceiling(c.Bottom * k)));
+        }
+
+        /// <summary>
+        /// 글자 범위의 네모에서 캐럿 x: 글자가 있으면 그 오른쪽 끝, 없으면(빈 칸·줄 맨 앞) 네모 자체가 캐럿이라 왼쪽 끝.
+        /// 빈 네모의 폭은 배율에 따라 다름 (크롬 계열 주소창 실측: 125% 2px, 175% 3px) → 폭만으로 구분하면 오른쪽으로 치우침.
+        /// </summary>
+        public static int RangeX(double left, double right, bool empty) { return (int)(empty || right - left <= 1.5 ? left : right); }
+
         /// <summary>시간 기반 지수 감속: 프레임 간격이 달라도 같은 빠르기로 목표에 다가감</summary>
         public static float Ease(float from, float to, double dt, double tau) { return from + (to - from) * (float)(1 - Math.Exp(-dt / tau)); }
 
@@ -370,6 +422,24 @@ namespace HanEngAuto
         {
             return mode >= 0 && (typed || userToggled || lastMode < 0);
         }
+
+        /// <summary>text 끝이 영문·한글 표기 중 무엇인지 보고 그만큼 잘라 냄 (앞 단어들을 뒤에서부터 확인할 때). 0: 영문, 1: 한글, -1: 모름</summary>
+        public static int TakeEnd(ref string text, string english, string hangul)
+        {
+            int m = string.IsNullOrEmpty(text) ? -1 : text.EndsWith(english, StringComparison.Ordinal) ? 0 : text.EndsWith(hangul, StringComparison.Ordinal) ? 1 : -1;
+            if (m >= 0) text = text.Substring(0, text.Length - (m == 0 ? english : hangul).Length);
+            return m;
+        }
+
+        /// <summary>커서 앞에 실제로 찍힌 글자로 본 한/영. 0: 영문, 1: 한글, -1: 알 수 없음</summary>
+        public static int FromScreen(string beforeCaret, string english, string hangul)
+        {
+            if (string.IsNullOrEmpty(beforeCaret)) return -1;
+            if (beforeCaret.EndsWith(english, StringComparison.Ordinal)) return 0;
+            if (beforeCaret.EndsWith(hangul, StringComparison.Ordinal)) return 1;
+            // 조합 중인 마지막 글자는 아직 문서에 없는 앱이 많음 (실측: hello 를 한글로 치면 ㅗ디ㅣ 까지만 읽힘)
+            return hangul.Length > 1 && beforeCaret.EndsWith(hangul.Substring(0, hangul.Length - 1), StringComparison.Ordinal) ? 1 : -1;
+        }
     }
 
     public enum ConvertKind { None, ToHangul, ToEnglish }
@@ -595,7 +665,9 @@ namespace HanEngAuto
                 string josa = Hangul.Join(tsyl);
                 if (!Josa.Contains(josa)) continue;
 
-                string p = lower.Substring(0, split);
+                string p = lower.Substring(0, split), shownHead = eng.Substring(0, split);
+                // 대문자가 뒤쪽에만 있으면 영어가 아니라 쌍받침을 친 한국어 (쳤다 = cuTek → cuT다, 했을 = goTdmf → goT을 이던 문제)
+                if (shownHead != p && shownHead != p.ToUpperInvariant() && shownHead.Substring(1) != p.Substring(1)) continue;
                 if (!IsEnglishWord(p) && !Ignore.Contains(p) && !SessionIgnore.Contains(p)) continue;
                 var headKeys = new List<Stroke>(split);
                 for (int i = 0; i < split; i++) headKeys.Add(keys[i]);

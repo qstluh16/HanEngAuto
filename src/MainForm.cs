@@ -117,7 +117,7 @@ namespace HanEngAuto
         readonly List<string> ignoreKeys = new List<string>();
         int shownRecent = -1, shownIgnore = -1;
         AppState shownState = (AppState)(-1);
-        string shownReason = "";
+        string shownStatus = "";
         bool loading;
 
         /// <summary>
@@ -284,6 +284,7 @@ namespace HanEngAuto
             var backupMenu = new ContextMenuStrip();
             backupMenu.Items.Add(new ToolStripMenuItem("설정 내보내기 (백업)...", null, delegate { app.ExportSettings(this); }));
             backupMenu.Items.Add(new ToolStripMenuItem("설정 가져오기 (복원)...", null, delegate { app.ImportSettings(this); }));
+            backupMenu.Items.Add(new ToolStripMenuItem("문제 진단 저장...", null, delegate { app.SaveDiagnosis(this); }));
             btnBackup.Click += delegate { backupMenu.Show(btnBackup, new Point(0, btnBackup.Height)); };
             header.Controls.Add(btnBackup);
         }
@@ -300,15 +301,7 @@ namespace HanEngAuto
         {
             AppState st = app.State;
             Color bg = Art.StateColor(st);
-            string status;
-            switch (st)
-            {
-                case AppState.Hangul: status = "동작 중 · 지금 한글 모드"; break;
-                case AppState.English: status = "동작 중 · 지금 영문 모드"; break;
-                case AppState.Paused: status = "일시 정지됨 · 오른쪽 스위치로 켜세요"; break;
-                case AppState.Guarded: status = "자동 일시 정지됨 (완전히 멈춤)"; break;
-                default: status = Ime.AdminWindow ? "대기 중 · 관리자 권한으로 실행된 창이라 동작할 수 없음" : "대기 중 · 한국어 입력기가 아닌 창"; break;
-            }
+            string status = st == AppState.Paused ? "일시 정지됨 · 오른쪽 스위치로 켜세요" : app.StatusText;
             Graphics g = e.Graphics;
             PaintHeaderBackground(g);
             Art.StateIcon(g, new RectangleF(20 * k, 20 * k, 52 * k, 52 * k), st, true);
@@ -322,7 +315,8 @@ namespace HanEngAuto
             using (var vb = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillPath(vb, vp);
             TextRenderer.DrawText(g, ver, fVer, vr, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
-            TextRenderer.DrawText(g, status, fBase, new Point((int)(86 * k), (int)(52 * k)), Color.FromArgb(230, 255, 255, 255));
+            // 멈춘 이유가 길 수 있어서 두 줄까지 (오른쪽 버튼 앞에서 줄바꿈)
+            TextRenderer.DrawText(g, status, fBase, new Rectangle((int)(86 * k), (int)(50 * k), (int)((W - 192 - 86 - 6) * k), (int)(40 * k)), Color.FromArgb(230, 255, 255, 255), TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         // ── 탭 ──
@@ -580,8 +574,8 @@ namespace HanEngAuto
             Panel card = Card(p, 16, RH * 3);
             tNotify = Row(card, 0, RH, "변환 알림", "바뀔 때 입력 위치 근처에 'dkssud → 안녕' 을 잠깐 보여줍니다. X 를 누르면 되돌립니다.", NewToggle(), false);
             tPreview = Row(card, RH, RH, "입력 중 미리보기", "단어를 치는 동안 Space 를 누르면 어떻게 바뀔지 미리 보여줍니다. 누르면 바로 바뀌고, X 를 누르면 안 바뀝니다.", NewToggle(), false);
-            cbCaretMark = NewCombo(new[] { "끄기", "기본 (한 / A)", "간소화 (색 점)", "맥 스타일 (한 / A)" });
-            Row(card, RH * 2, RH, "입력 위치 옆 한/영 표시", "글자를 치는 자리(깜빡이는 I 커서) 바로 아래에 '한'/'A', 색 점(한글 파랑 · 영문 회색), 또는 맥처럼 작은 둥근 상자('한'/'A')를 보여줍니다.", cbCaretMark, true);
+            cbCaretMark = NewCombo(new[] { "끄기", "기본 (한 / A)", "간소화 (색 점)" });
+            Row(card, RH * 2, RH, "입력 위치에 한/영 표시", "글자를 치는 자리(깜빡이는 I 커서) 바로 아래에 '한'/'A', 또는 색 점(한글 파랑 · 영문 회색)을 보여줍니다.", cbCaretMark, true);
             cbCaretMark.SelectedIndexChanged += delegate { app.S.CaretMark = cbCaretMark.SelectedIndex; Save(); };
             tNotify.CheckedChanged += delegate { app.S.Notify = tNotify.Checked; Save(); };
             tPreview.CheckedChanged += delegate { app.S.Preview = tPreview.Checked; Save(); };
@@ -886,11 +880,11 @@ namespace HanEngAuto
         public void RefreshAll()
         {
             AppState st = app.State;
-            string reason = app.GuardReason ?? "";
-            if (st != shownState || reason != shownReason)
+            string status = app.StatusText;
+            if (st != shownState || status != shownStatus)
             {
                 shownState = st;
-                shownReason = reason;
+                shownStatus = status;
                 tMaster.Set(app.S.Enabled);
                 header.Invalidate(true);
 

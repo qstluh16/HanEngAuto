@@ -1,4 +1,4 @@
-// 한/영 자동 전환 - 트레이 앱, 설정, 키보드 후킹, IME 제어
+﻿// 한/영 자동 전환 - 트레이 앱, 설정, 키보드 후킹, IME 제어
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,16 +16,16 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("한영 자동 전환")]
 [assembly: AssemblyProduct("한영 자동 전환")]
 [assembly: AssemblyDescription("한/영 모드를 잘못 두고 친 단어를 자동으로 고쳐 주는 입력 보조 프로그램")]
-[assembly: AssemblyVersion("1.2.3.0")]
-[assembly: AssemblyFileVersion("1.2.3.0")]
-[assembly: AssemblyInformationalVersion("1.2.3")]
+[assembly: AssemblyVersion("1.3.8.0")]
+[assembly: AssemblyFileVersion("1.3.8.0")]
+[assembly: AssemblyInformationalVersion("1.3.8")]
 
 namespace HanEngAuto
 {
     static class AppInfo
     {
         public const string Name = "한영 자동 전환";
-        public const string Version = "1.2.3";
+        public const string Version = "1.3.8";
         public const string Title = Name + " v" + Version;
     }
 
@@ -139,7 +139,7 @@ namespace HanEngAuto
         public bool Recheck = true;         // 앞 단어 다시 검사
         public bool Preview = true;         // 입력 중 미리보기
         public int ImeGuard = 1;            // 한국어 입력기 지키기 0: 끄기, 1: 알려 주기, 2: 자동으로 되돌리기
-        public int CaretMark = 0;           // 글자 입력 위치(캐럿) 아래 한/영 표시 0: 끄기, 1: 기본(한/A), 2: 간소화(색 점), 3: 맥 스타일(한/A 둥근 상자)
+        public int CaretMark = 0;           // 글자 입력 위치(캐럿) 아래 한/영 표시 0: 끄기, 1: 기본(한/A), 2: 간소화(색 점)
         public bool LearnUndo = false;      // 되돌린 단어 자동 예외 추가
         public int LearnCount = 3;          // 몇 번 되돌리면 영구 저장할지
         public bool HideIdle = false;       // 마우스를 멈추면 커서 숨기기
@@ -196,7 +196,7 @@ namespace HanEngAuto
                         case "recheck": Recheck = b; break;
                         case "preview": Preview = b; break;
                         case "imeguard": ImeGuard = Math.Max(0, Math.Min(2, n)); break;
-                        case "caretmark": CaretMark = Math.Max(0, Math.Min(3, n)); break;
+                        case "caretmark": CaretMark = n == 3 ? 1 : Math.Max(0, Math.Min(2, n)); break;   // 3 은 없어진 맥 스타일 → 기본
                         case "learn": LearnUndo = b; break;
                         case "learncount": LearnCount = Math.Max(1, Math.Min(10, n)); break;
                         case "hideidle": HideIdle = b; break;
@@ -633,6 +633,7 @@ namespace HanEngAuto
         ToolStripMenuItem miPause;
         IntPtr iconHandle = IntPtr.Zero;
         AppState iconState = (AppState)(-1);
+        string trayText;
         int tick;
         bool running, cursorPending, selBusy;
 
@@ -641,7 +642,7 @@ namespace HanEngAuto
         readonly Queue<MethodInvoker> later = new Queue<MethodInvoker>();
         readonly System.Windows.Forms.Timer laterTimer = new System.Windows.Forms.Timer { Interval = 15 };
         readonly System.Windows.Forms.Timer keepTimer = new System.Windows.Forms.Timer { Interval = 80 };
-        readonly System.Windows.Forms.Timer caretTimer = new System.Windows.Forms.Timer { Interval = 30 };
+        readonly System.Windows.Forms.Timer caretTimer = new System.Windows.Forms.Timer { Interval = 15 };
         string pendingPreview;
         bool previewQueued;
 
@@ -660,6 +661,7 @@ namespace HanEngAuto
             Ignore.ReloadIfChanged();
             Force = new ForceStore(Detector);
             Force.ReloadIfChanged();
+            WordCheck.Warm();
             Engine = new Engine(S, Detector, Ignore, new UndoCounter());
 
             laterTimer.Tick += delegate
@@ -721,6 +723,7 @@ namespace HanEngAuto
             miPause = new ToolStripMenuItem("일시 정지", null, delegate { SetEnabled(!S.Enabled); });
             menu.Items.Add(miPause);
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("문제 진단 저장...", null, delegate { SaveDiagnosis(null); }));
             menu.Items.Add(new ToolStripMenuItem("종료", null, delegate { ExitThread(); }));
             menu.Opening += delegate { miPause.Checked = !S.Enabled; };
 
@@ -742,7 +745,7 @@ namespace HanEngAuto
 
         }
 
-        /// <summary>입력 위치 표시는 빨리 따라가야 해서 0.03초마다 (기본 캐럿 읽기는 가벼움, 접근성 조회는 키를 칠 때만)</summary>
+        /// <summary>입력 위치 표시는 빨리 따라가야 해서 0.015초마다 (기본 캐럿 읽기는 가벼움, 접근성 조회는 키를 칠 때만)</summary>
         void CaretTick()
         {
             try
@@ -751,6 +754,7 @@ namespace HanEngAuto
                 {
                     if (caretMark == null || caretMark.IsDisposed) caretMark = CaretMark.Create();
                     bool moved = caretMoved; caretMoved = false;
+                    Engine.RefreshModeAfterKey();
                     var avoid = new List<Rectangle>(2);
                     if (toast != null && !toast.IsDisposed && toast.IsShowing) avoid.Add(toast.Placed);
                     if (previewTip != null && !previewTip.IsDisposed && previewTip.IsShowing) avoid.Add(previewTip.Placed);
@@ -794,7 +798,63 @@ namespace HanEngAuto
             {
                 if (!S.Enabled) return AppState.Paused;
                 if (GuardReason != null) return AppState.Guarded;
+                if (!Engine.Active) return AppState.NotKorean;   // 후킹이 막힘: 한/영을 알아도 아무것도 못 함
                 return Engine.CachedMode == 1 ? AppState.Hangul : Engine.CachedMode == 0 ? AppState.English : AppState.NotKorean;
+            }
+        }
+
+        /// <summary>지금 동작하는지, 아니면 왜 안 하는지 (설정 창 위쪽·트레이·진단 파일이 같이 씀)</summary>
+        public string StatusText
+        {
+            get
+            {
+                if (!S.Enabled) return "일시 정지됨";
+                if (GuardReason != null) return "자동 일시 정지됨 · " + GuardReason;
+                if (!Engine.Active) return "동작 못 함 · 보안 프로그램 등이 키보드 감시를 막고 있음";
+                if (Engine.CachedMode == 1) return "동작 중 · 지금 한글 모드";
+                if (Engine.CachedMode == 0) return "동작 중 · 지금 영문 모드";
+                return "대기 중 · " + (Ime.Why ?? "확인 중");
+            }
+        }
+
+        // 상태가 바뀐 기록 (진단 파일용, 메모리에만). 설정 창을 여는 순간 원래 창의 상태는 안 보이게 되므로 남겨 둠. 창 종류만 적고 제목·친 글자는 적지 않음
+        readonly List<string> statusLog = new List<string>();
+        string lastStatus;
+
+        void LogStatus()
+        {
+            var cls = new StringBuilder(64);
+            Native.GetClassName(Native.GetForegroundWindow(), cls, cls.Capacity);
+            string s = StatusText + "  [창 종류: " + cls + "]";
+            if (s == lastStatus) return;
+            lastStatus = s;
+            statusLog.Add(DateTime.Now.ToString("HH:mm:ss ") + s);
+            if (statusLog.Count > 60) statusLog.RemoveAt(0);
+        }
+
+        string DiagnosisText()
+        {
+            var sb = new StringBuilder();
+            sb.Append(AppInfo.Title).Append(" 문제 진단 ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm")).Append("\r\n");
+            object build = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", null);
+            object net = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full", "Release", null);
+            sb.Append("Windows 빌드 ").Append(build).Append(", .NET ").Append(net).Append(", ").Append(IntPtr.Size * 8).Append("비트, 관리자 권한: ").Append(Elevation.IsAdmin ? "예" : "아니요").Append("\r\n");
+            sb.Append("설치된 키보드: ").Append(Ime.Layouts()).Append("\r\n");
+            sb.Append("키보드 감시: ").Append(Engine.Active ? "켜짐" : "꺼짐").Append(", 끊겨서 다시 연결한 횟수: ").Append(Engine.Rehooks).Append("\r\n");
+            sb.Append("화면 글자로 한/영을 바로잡은 횟수: ").Append(Engine.ModeFixes).Append("\r\n");
+            sb.Append("이번 실행에서 바꾼 단어 수: ").Append(RecentVersion).Append("\r\n");
+            sb.Append("자동 변환: ").Append(S.AutoConvert).Append(", 안티치트 멈춤: ").Append(S.AcGuard).Append(", 전체 화면 멈춤: ").Append(S.FullscreenGuard).Append(", 게임 멈춤: ").Append(S.WinGames).Append("\r\n");
+            sb.Append("\r\n[상태 기록]\r\n").Append(string.Join("\r\n", statusLog)).Append("\r\n");
+            return sb.ToString();
+        }
+
+        public void SaveDiagnosis(IWin32Window owner)
+        {
+            using (var dlg = new SaveFileDialog { Filter = "진단 파일 (*.txt)|*.txt", FileName = "한영자동전환_진단_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".txt" })
+            {
+                if (dlg.ShowDialog(owner) != DialogResult.OK) return;
+                try { File.WriteAllText(dlg.FileName, DiagnosisText(), Encoding.UTF8); }
+                catch (Exception ex) { MessageBox.Show(owner, "저장하지 못했습니다.\n" + ex.Message, "문제 진단", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 
@@ -811,6 +871,7 @@ namespace HanEngAuto
                 cursor.Tick(S, running);
                 PasswordWatch.Watch(running);
                 UpdateIcon();
+                LogStatus();
                 if (++tick % 20 == 0)
                 {
                     bool a = Ignore.ReloadIfChanged(), b = Force.ReloadIfChanged();
@@ -856,9 +917,8 @@ namespace HanEngAuto
             ShowPreview(null);
 
             if (!S.Notify) return;
-            string kind = r.Manual ? "직접 변환" : r.D.Kind == ConvertKind.ToHangul ? "영 → 한" : "한 → 영";
             string main = r.Undone ? r.After + "  →  " + r.Before : r.Before + "  →  " + r.After;
-            string sub = r.Undone ? "되돌림" + (Engine.LastLearnText != null ? " · " + Engine.LastLearnText : "") : kind;
+            string sub = r.Undone ? "되돌림" + (Engine.LastLearnText != null ? " · " + Engine.LastLearnText : "") : "";
             Color accent = !r.Undone && r.D.Kind == ConvertKind.ToHangul ? Art.Blue : Art.Slate;
             // 미리보기를 띄울 때 구한 위치(단어 시작) 바로 아래에 띄움
             WithAnchor(false, delegate (Rectangle? at)
@@ -908,7 +968,7 @@ namespace HanEngAuto
             {
                 if (shownPreview == null) return;   // 위치를 찾는 사이에 단어가 끝났음
                 Toasts();
-                previewTip.Popup("→ " + shownPreview, "Space 또는 여기를 누르면 바뀝니다 · X 는 안 바꿈", Color.FromArgb(99, 102, 241), 0, at,
+                previewTip.Popup("→ " + shownPreview, "", Color.FromArgb(99, 102, 241), 0, at,
                     delegate { if (running) Engine.SkipWord(); },      // X: 이 단어는 안 바꿈
                     delegate { if (running) Engine.ConvertNow(); });   // 본문: 지금 바로 바꿈
             });
@@ -990,12 +1050,11 @@ namespace HanEngAuto
                 if (S.Notify)
                 {
                     string main = Shorten(text) + "  →  " + Shorten(converted);
-                    string sub = "선택한 글 변환 · " + (toHangul ? "영 → 한" : "한 → 영");
                     Color accent = toHangul ? Art.Blue : Art.Slate;
                     WithAnchor(true, delegate (Rectangle? at)
                     {
                         Toasts();
-                        toast.Popup(main, sub, accent, 1800, at);
+                        toast.Popup(main, "", accent, 1800, at);
                     });
                 }
             }
@@ -1175,6 +1234,10 @@ namespace HanEngAuto
 
         void UpdateIcon()
         {
+            string text = AppInfo.Title + " - " + StatusText;
+            if (text.Length > 63) text = text.Substring(0, 62) + "…";   // NotifyIcon.Text 는 64자부터 오류
+            if (text != trayText) { trayText = text; tray.Text = text; }
+
             AppState st = State;
             if (st == iconState) return;
             iconState = st;
@@ -1191,16 +1254,6 @@ namespace HanEngAuto
                 if (iconHandle != IntPtr.Zero) Native.DestroyIcon(iconHandle);
                 iconHandle = h;
             }
-            string tip;
-            switch (st)
-            {
-                case AppState.Hangul: tip = "한글"; break;
-                case AppState.English: tip = "영문"; break;
-                case AppState.Paused: tip = "일시 정지됨"; break;
-                case AppState.Guarded: tip = "자동 일시 정지됨"; break;
-                default: tip = Ime.AdminWindow ? "관리자 권한 창이라 동작 못 함" : "한국어 입력기 아님"; break;
-            }
-            tray.Text = AppInfo.Title + " - " + tip;
         }
 
         /// <summary>"Windows 시작 시 실행" 이 켜져 있으면: exe 를 옮겼거나 이름을 바꿨을 때(새 버전) 경로만 고침</summary>
@@ -1357,11 +1410,9 @@ namespace HanEngAuto
             gti.cbSize = Marshal.SizeOf(gti);
             if (!Native.GetGUIThreadInfo(tid, ref gti) || gti.hwndCaret == IntPtr.Zero) return false;
             if (visibleOnly && (gti.flags & 1 /*GUI_CARETBLINKING: 보이는 캐럿*/) == 0) return false;   // 측정: 보이는 캐럿은 깜빡임과 상관없이 늘 1, 숨긴 캐럿은 0
-            var tl = new Native.POINT { X = gti.rcCaret.Left, Y = gti.rcCaret.Top };
-            var br = new Native.POINT { X = gti.rcCaret.Right, Y = gti.rcCaret.Bottom };
-            Native.ClientToScreen(gti.hwndCaret, ref tl);
-            Native.ClientToScreen(gti.hwndCaret, ref br);
-            screen = Rectangle.FromLTRB(tl.X, tl.Y, Math.Max(br.X, tl.X + 1), Math.Max(br.Y, tl.Y + 1));
+            var o = new Native.POINT();
+            Native.ClientToScreen(gti.hwndCaret, ref o);
+            screen = CaretMath.Stretch(Rectangle.FromLTRB(gti.rcCaret.Left, gti.rcCaret.Top, gti.rcCaret.Right, gti.rcCaret.Bottom), new Point(o.X, o.Y), Dpi.Stretch(gti.hwndCaret));
             if (visibleOnly && !Unclipped(gti.hwndCaret, screen)) return false;
             return true;
         }
@@ -1425,6 +1476,7 @@ namespace HanEngAuto
     {
         [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
         [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Native.POINT pt, uint flags);
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
         static bool supported = true;
 
@@ -1445,6 +1497,18 @@ namespace HanEngAuto
                 catch { supported = false; }   // Windows 10 1607 이전
             }
             return new Scope(old);
+        }
+
+        /// <summary>배율을 직접 처리하지 않는 창을 Windows 가 늘리거나 줄여 그리는 비율 (직접 처리하는 창은 1)</summary>
+        public static double Stretch(IntPtr hwnd)
+        {
+            try
+            {
+                uint x, y, own = GetDpiForWindow(hwnd);
+                if (own > 0 && GetDpiForMonitor(Native.MonitorFromWindow(Native.GetAncestor(hwnd, 2 /*GA_ROOT*/), 2), 0, out x, out y) == 0 && x > 0) return x / (double)own;
+            }
+            catch { }   // Windows 10 1607 이전
+            return 1;
         }
 
         /// <summary>그 점이 있는 모니터의 배율 (1.0 = 100%)</summary>
@@ -1574,7 +1638,7 @@ namespace HanEngAuto
         }
 
         int XSize { get { return (int)(20 * k); } }
-        Rectangle XRect { get { int s = XSize, m = (int)(4 * k); return new Rectangle(Width - s - m, m, s, s); } }
+        Rectangle XRect { get { int s = XSize, m = (int)(4 * k); return new Rectangle(Width - s - m, sub == "" ? (Height - s) / 2 : m, s, s); } }
 
         /// <param name="ms">보여줄 시간. 0 이면 HideNow() 할 때까지 계속</param>
         /// <param name="at">입력 위치 (null 이면 기본 캐럿 → 마우스 옆)</param>
@@ -1691,8 +1755,8 @@ namespace HanEngAuto
     }
 
     /// <summary>
-    /// 글자 입력 위치(캐럿) 바로 아래에 붙는 작은 한/영 표시. 기본: 한/A 아이콘, 간소화: 색 점 (한글 파랑, 영문 회색), 맥 스타일: 한/A 둥근 상자.
-    /// 클릭이 통과하고 포커스를 안 가져감. 0.03초마다 캐럿을 따라감.
+    /// 글자 입력 위치(캐럿) 바로 아래에 붙는 작은 한/영 표시. 기본: 한/A 아이콘, 간소화: 색 점 (한글 파랑, 영문 회색).
+    /// 클릭이 통과하고 포커스를 안 가져감. 0.015초마다 캐럿을 따라감.
     /// 캐럿 위치는 기본 캐럿 → 접근성 정보(MSAA/UIA) 순으로 찾고, 못 찾는 앱에서는 숨김.
     /// </summary>
     sealed class CaretMark : PopupForm
@@ -1700,6 +1764,7 @@ namespace HanEngAuto
         int style = -1, mode = -1;
         float scale;
         bool finding;            // 접근성 정보로 캐럿을 찾는 중 (겹쳐서 묻지 않음)
+        int findId;              // 마지막으로 물어본 번호 (늦게 온 옛 답은 버림)
         bool want;               // 키를 치거나 칸이 바뀌어서 다시 찾아야 함 (찾는 중에 친 키도 잊지 않게)
         bool fromSys;            // caret 이 기본 캐럿에서 온 값
         DateTime asked;          // 마지막으로 접근성 정보에 물어본 때
@@ -1707,7 +1772,7 @@ namespace HanEngAuto
         IntPtr fieldFocus;       // field 를 물어본 창
         Rectangle? field;        // 그 창에서 포커스된 입력칸 영역 (Qt 캐럿 높이 계산용)
         bool oddCaret;           // 캐럿 폭이 홀수 픽셀 (표시 폭의 짝·홀을 맞춰야 정확히 가운데)
-        int pad;                 // 1 이면 반 픽셀 왼쪽으로 그림 (접근성 정보 캐럿: 크롬 계열은 소수점 위치를 반올림해 알려 줘서 측정상 0 또는 1px 오른쪽)
+        int pad;                 // 1 이면 반 픽셀 옮겨 그림 (표시와 캐럿 폭의 짝·홀이 다를 때 크기를 안 바꾸고 가운데를 맞춤)
         Rectangle? caret;        // 마지막으로 찾은 캐럿 (실제 픽셀)
         IntPtr caretFocus;
         DateTime logged;   // 자동 시험(HANENG_TEST=1)일 때만 상태를 기록
@@ -1717,7 +1782,7 @@ namespace HanEngAuto
         PointF cur;              // 지금 그려진 자리 (소수점까지)
         Point target;            // 가야 할 자리
         double lastT;
-        const double Tau = 0.045;   // 남은 거리가 0.045초마다 37% 로 줄어듦 → 0.15초면 거의 도착
+        const double Tau = 0.02;    // 남은 거리가 0.02초마다 37% 로 줄어듦 → 0.06초면 거의 도착 (0.045 는 빨리 칠 때 늘 뒤처져 보였음)
 
         CaretMark()
         {
@@ -1762,7 +1827,8 @@ namespace HanEngAuto
             if (typed || newField) { want = true; burstUntil = now.AddMilliseconds(1000); }
             double since = (now - asked).TotalMilliseconds;
             // 클릭 직후엔 앱이 캐럿을 아직 안 옮겼을 수 있어서 (빠르게 번갈아 클릭하면 "없음"을 받고 끝났음) 1초 동안 0.1초마다 다시 확인
-            if (!fromSys && now < burstUntil && since > 100) want = true;
+            // 키를 친 순간엔 앱이 아직 글자를 안 그려서 옛 자리를 받음 → 처음 0.2초는 더 자주 (0.1초 주기면 브라우저 등에서 그만큼 늦게 따라감)
+            if (!fromSys && now < burstUntil && since > ((burstUntil - now).TotalMilliseconds > 800 ? 35 : 100)) want = true;
             // 접근성 정보로 찾은 캐럿은 키 없이 사라질 수 있어서 떠 있는 동안 0.5초마다 다시 확인
             if (caret != null && !fromSys && since > 500) want = true;
             Rectangle sys;
@@ -1787,16 +1853,20 @@ namespace HanEngAuto
                     if (hgt < 10 * kk || hgt > 60 * kk) hgt = (int)Math.Round(17 * kk);   // 칸을 모르거나 여러 줄 칸이면 9pt 글자 한 줄 높이로
                     sys = new Rectangle(sys.X + (int)Math.Round(5.2f * kk), sys.Y, 1, hgt);
                 }
+                // 한글 조합 중에는 캐럿이 글자를 덮는 네모가 됨 → 글자 오른쪽 끝(다음 글자를 칠 자리)을 캐럿으로 봄
+                if (Engine.Composing && sys.Width > sys.Height / 4) sys = new Rectangle(sys.Right, sys.Top, 1, sys.Height);
                 caret = sys; fromSys = true;
             }
             else
             {
                 if (fromSys) { caret = null; fromSys = false; }   // 기본 캐럿이 사라졌으면 옛 위치에 남기지 않음
+                if (finding && since > 700) finding = false;   // 창이 닫히거나 멈춰서 답이 안 오면 버리고 다시 물음 (계속 기다려 표시가 안 떴음)
                 if (want && !finding)
                 {
                     // 기본 캐럿이 없는 앱(브라우저 등)은 접근성 정보로 찾음 — 느리고 상대 앱을 무겁게 할 수 있어서 키를 치거나 칸이 바뀔 때만
                     want = false; finding = true; asked = DateTime.Now;
-                    CaretFinder.Find(invoker, delegate (Rectangle? r) { finding = false; if (CaretFinder.FocusWindow() == caretFocus && !fromSys) caret = r; }, true);
+                    int id = ++findId;
+                    CaretFinder.Find(invoker, delegate (Rectangle? r) { if (id != findId) return; finding = false; if (CaretFinder.FocusWindow() == caretFocus && !fromSys) caret = r; }, true);
                 }
             }
             if (Engine.TestMode && (DateTime.Now - logged).TotalMilliseconds > 500) { logged = DateTime.Now; Paths.Write("caretmark st=" + st + " md=" + md + " sys=" + found + " caret=" + caret + " finding=" + finding); }
@@ -1806,17 +1876,17 @@ namespace HanEngAuto
                 Rectangle c = caret.Value;
                 float k = Dpi.ScaleAt(new Point(c.Left, c.Top));
                 bool odd = (c.Width & 1) == 1;
-                int pd = fromSys ? 0 : 1;
-                if (st != style || md != mode || odd != oddCaret || pd != pad || Math.Abs(k - scale) > 0.01f) { style = st; mode = md; oddCaret = odd; pad = pd; scale = k; Draw(); }
+                if (st != style || md != mode || odd != oddCaret || Math.Abs(k - scale) > 0.01f) { style = st; mode = md; oddCaret = odd; scale = k; Draw(); }
                 Rectangle wa = Screen.FromPoint(new Point(c.Left, c.Top)).WorkingArea;
-                // 캐럿 정중앙 바로 아래: 표시 폭의 짝·홀을 캐럿 폭과 맞춰 그렸으므로 (캐럿 폭 - 표시 폭) / 2 가 딱 나눠떨어짐
+                // 캐럿 정중앙 바로 아래: 창 폭의 짝·홀을 캐럿 폭과 맞춰서 (캐럿 폭 - 창 폭) / 2 가 딱 나눠떨어짐
                 int gap = (int)(3 * k);
-                var p = new Point(c.Left + (c.Width - (Width - pad)) / 2 - pad, c.Bottom + gap);
+                var p = new Point(c.Left + (c.Width - Width) / 2, c.Bottom + gap);
                 if (p.Y + Height > wa.Bottom || Hits(new Rectangle(p, Size), avoid)) p.Y = c.Top - Height - gap;   // 화면 아래 끝이거나 알림·미리보기와 겹치면 캐럿 위로
                 if (Hits(new Rectangle(p, Size), avoid)) { HideNow(); return; }   // 위도 겹치면 잠깐 숨김
-                if (p.X + Width > wa.Right) p.X = wa.Right - Width;
-                p.X = Math.Max(wa.Left, p.X); p.Y = Math.Max(wa.Top, p.Y);
-                if (!IsShowing || newField)   // 새로 뜰 때·칸이 바뀔 때는 바로 그 자리에, 맨 위로 다시 올림 (나중에 뜬 '항상 위' 창에 가려지지 않게)
+                p.Y = Math.Max(wa.Top, p.Y);   // 좌우로는 밀지 않음: 화면 끝에서도 늘 캐럿 정중앙 (조금 잘리더라도)
+                // 줄이 바뀌거나 멀리 옮기면 화면을 가로질러 미끄러지지 않고 바로 감
+                bool far = Math.Abs(p.Y - target.Y) > Height / 2 || Math.Abs(p.X - target.X) > 160 * k;
+                if (!IsShowing || newField || far)   // 새로 뜰 때·칸이 바뀔 때는 바로 그 자리에, 맨 위로 다시 올림 (나중에 뜬 '항상 위' 창에 가려지지 않게)
                 {
                     anim.Stop(); cur = p; target = p;
                     Location = p;
@@ -1839,13 +1909,9 @@ namespace HanEngAuto
         void Draw()
         {
             int s = (int)Math.Round((style == 1 ? 18 : 9) * scale);
-            if (((s & 1) == 1) != oddCaret) s++;   // 캐럿 폭과 짝·홀을 맞춤 (정확히 가운데 오게)
+            // 캐럿 폭과 짝·홀이 다르면 한 칸 넓힌 창에 반 픽셀 옮겨 그림 → 크기는 늘 같고 정확히 가운데 (전에는 1px 키워서 크기가 달라 보였음)
+            pad = ((s & 1) == 1) != oddCaret ? 1 : 0;
             int w = s, h = s;
-            if (style == 3)
-            {
-                w = (int)Math.Round(28 * scale); h = (int)Math.Round(26 * scale);
-                if (((w & 1) == 1) != oddCaret) w++;
-            }
             Size = new Size(w + pad, h);   // 반 픽셀 옮길 때는 한 칸 넓혀서 테두리가 잘리지 않게
             using (var bmp = new Bitmap(w + pad, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
@@ -1855,8 +1921,7 @@ namespace HanEngAuto
                     g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;   // 좌표 = 픽셀 경계 → 좌우 대칭 (기본값은 반 칸 어긋나서 측정상 0.5px 오른쪽으로 보였음)
                     if (pad == 1) g.TranslateTransform(0.5f, 0);
-                    if (style == 3) DrawMac(g, w, h);
-                    else if (style == 1) Art.StateIcon(g, new RectangleF(0.5f, 0.5f, s - 1f, s - 1f), mode == 1 ? AppState.Hangul : AppState.English, false);   // 트레이·설정 창과 같은 '한' / 'A'
+                    if (style == 1) Art.StateIcon(g, new RectangleF(0.5f, 0.5f, s - 1f, s - 1f), mode == 1 ? AppState.Hangul : AppState.English, false);   // 트레이·설정 창과 같은 '한' / 'A'
                     else
                     {
                         // 딱딱한 흰 선 대신: 옅은 흰 테두리 위에 색 점을 얹고, 바깥쪽은 아주 옅은 그림자로 번지게 (밝은·어두운 배경 모두 자연스럽게)
@@ -1884,32 +1949,6 @@ namespace HanEngAuto
             }
         }
 
-        /// <summary>맥 스타일: 캐럿 아래 작은 둥근 상자에 '한' / 'A', 옅은 그림자. Windows 가 어두운 테마면 어두운 상자</summary>
-        void DrawMac(Graphics g, int w, int h)
-        {
-            bool dark = false;
-            try { object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1); dark = v is int && (int)v == 0; } catch { }
-            float m = 3 * scale;   // 그림자 여백
-            var body = new RectangleF(m, m * 0.6f, w - 2 * m, h - 2 * m);
-            float rad = 5.5f * scale;
-            for (int i = 3; i >= 1; i--)   // 아래로 살짝 퍼지는 그림자
-            {
-                var sh = RectangleF.Inflate(body, i * scale * 0.8f, i * scale * 0.8f);
-                sh.Offset(0, scale);
-                using (var path = Art.RoundRect(sh, rad + i * scale * 0.8f))
-                using (var b = new SolidBrush(Color.FromArgb(dark ? 28 : 14, 0, 0, 0))) g.FillPath(b, path);
-            }
-            using (var path = Art.RoundRect(body, rad))
-            {
-                using (var b = new SolidBrush(dark ? Color.FromArgb(245, 58, 58, 60) : Color.FromArgb(245, 246, 246, 246))) g.FillPath(b, path);
-                using (var pen = new Pen(dark ? Color.FromArgb(50, 255, 255, 255) : Color.FromArgb(45, 0, 0, 0), Math.Max(1f, scale * 0.6f))) g.DrawPath(pen, path);
-            }
-            using (var fg = new SolidBrush(dark ? Color.FromArgb(242, 242, 247) : Color.FromArgb(29, 29, 31)))
-            {
-                if (mode == 1) Art.FillGlyph(g, "한", "Malgun Gothic", FontStyle.Bold, body, 0.56f, fg);
-                else Art.FillGlyph(g, "A", "Segoe UI", FontStyle.Bold, body, 0.50f, fg);
-            }
-        }
     }
 
     // ───────────────────────── 마우스 커서 숨기기 ─────────────────────────
@@ -2026,22 +2065,55 @@ namespace HanEngAuto
         public bool Active { get { return kbHook != IntPtr.Zero; } }
         public static readonly bool TestMode = Environment.GetEnvironmentVariable("HANENG_TEST") == "1";
 
+        [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public int cbSize; public int dwTime; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+        int hookSeen;          // 후킹이 마지막으로 불린 때 (Environment.TickCount)
+        int hookError;         // 마지막으로 기록한 후킹 실패 번호 (같은 실패를 0.15초마다 적지 않게)
+        public int Rehooks;    // 끊긴 후킹을 다시 건 횟수 (진단용)
+
+        void Hook()
+        {
+            IntPtr mod = Native.GetModuleHandle(null);
+            kbHook = Native.SetWindowsHookEx(13 /*WH_KEYBOARD_LL*/, kbProc, mod, 0);
+            int err = kbHook == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
+            if (kbHook != IntPtr.Zero) msHook = Native.SetWindowsHookEx(14 /*WH_MOUSE_LL*/, msProc, mod, 0);
+            if (err != hookError) { hookError = err; if (err != 0) Paths.Write("키보드 후킹 실패: " + err); }
+            hookSeen = Environment.TickCount;
+        }
+
+        void Unhook()
+        {
+            if (kbHook != IntPtr.Zero) Native.UnhookWindowsHookEx(kbHook);
+            if (msHook != IntPtr.Zero) Native.UnhookWindowsHookEx(msHook);
+            kbHook = msHook = IntPtr.Zero;
+        }
+
+        /// <summary>
+        /// 후킹 처리가 0.3초 넘게 늦는 일이 쌓이면 Windows 는 알리지 않고 후킹을 끊음 (실측: 12번째부터 키가 안 옴, 핸들은 그대로라 겉으로는 동작 중).
+        /// 느린 컴퓨터에서 켜져 있는데 아무것도 안 바뀌던 원인 → 입력은 있었는데 후킹이 1초 넘게 안 불렸으면 다시 걺.
+        /// 터치 입력이나 관리자 권한 창처럼 원래 후킹에 안 오는 입력일 수도 있지만, 다시 걸어도 해가 없음 (많아야 1초에 한 번).
+        /// </summary>
+        void RehookIfDropped()
+        {
+            var li = new LASTINPUTINFO { cbSize = 8 };
+            if (!GetLastInputInfo(ref li) || unchecked(li.dwTime - hookSeen) < 1000) return;
+            Unhook();
+            Hook();
+            Rehooks++;
+            Reset();   // 끊긴 동안 친 글자를 모르므로 치던 단어는 버림
+        }
+
         /// <summary>false 면 후킹을 완전히 해제 (자동 일시 정지/일시 정지)</summary>
         public void SetActive(bool on)
         {
             if (on == Active) return;
             if (on)
             {
-                IntPtr mod = Native.GetModuleHandle(null);
-                kbHook = Native.SetWindowsHookEx(13 /*WH_KEYBOARD_LL*/, kbProc, mod, 0);
-                msHook = Native.SetWindowsHookEx(14 /*WH_MOUSE_LL*/, msProc, mod, 0);
-                if (kbHook == IntPtr.Zero) Paths.Write("키보드 후킹 실패: " + Marshal.GetLastWin32Error());
+                Hook();
             }
             else
             {
-                if (kbHook != IntPtr.Zero) Native.UnhookWindowsHookEx(kbHook);
-                if (msHook != IntPtr.Zero) Native.UnhookWindowsHookEx(msHook);
-                kbHook = msHook = IntPtr.Zero;
+                Unhook();
                 swallowUpVk = 0;
                 verifyTarget = -1;
                 CachedMode = -1;
@@ -2073,6 +2145,7 @@ namespace HanEngAuto
         /// <summary>지금 치는 단어를 Space 로 끝내면 어떻게 바뀔지 미리 계산</summary>
         void UpdatePreview()
         {
+            Composing = wordMode == 1 && buffer.Count > 0 && !composeClosed;
             if (!S.Preview || !S.AutoConvert || dirty || skipWord || buffer.Count == 0 || wordMode < 0) { SetPreview(null); return; }
             Decision d;
             lock (detector.Ignore) d = detector.Decide(buffer, wordMode == 1, segs);
@@ -2082,6 +2155,8 @@ namespace HanEngAuto
         // 활성 상태일 때 150ms 마다 호출
         public void Tick()
         {
+            if (Active) RehookIfDropped();
+
             // Caps Lock: 켜진 뒤(또는 마지막 대문자 입력 뒤) 정해진 시간이 지나면 자동으로 끔
             bool caps = Native.CapsLockOn();
             if (caps && !capsWasOn) capsActiveAt = DateTime.Now;
@@ -2202,6 +2277,7 @@ namespace HanEngAuto
 
         IntPtr KeyboardProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
+            hookSeen = Environment.TickCount;
             if (nCode >= 0 && Active)
             {
                 // KBDLLHOOKSTRUCT: vkCode(0), scanCode(4), flags(8), time(12), dwExtraInfo(16) — 구조체 복사 없이 바로 읽음
@@ -2214,6 +2290,7 @@ namespace HanEngAuto
                 if (!injected && !KeyCapture.Capturing)   // 설정 창에서 단축키를 입력받는 중이면 아무것도 안 함
                 {
                     inputSeen = true;
+                    if (vk == VK_HANGUL || vk == 0xA5) modeKeyAt = Environment.TickCount | 1;   // 한/영 키는 오른쪽 Alt 로도 들어옴
                     if (vk == VK_HANGUL)
                     {
                         bool eat = false;
@@ -2248,6 +2325,7 @@ namespace HanEngAuto
 
         IntPtr MouseProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
+            hookSeen = Environment.TickCount;
             if (nCode >= 0)
             {
                 int msg = wParam.ToInt32();
@@ -2361,6 +2439,17 @@ namespace HanEngAuto
             return hangulSwallowing;
         }
 
+        volatile int modeKeyAt;   // 한/영 키를 누른 때 (0: 없음)
+
+        /// <summary>한/영 키를 누른 뒤 0.25초 동안 상태를 바로바로 읽음 — 표시가 0.15초 주기 확인을 기다리지 않게. 보이는 값만 바꾸고 한/영 유지 판단은 건드리지 않음</summary>
+        public void RefreshModeAfterKey()
+        {
+            if (modeKeyAt == 0) return;
+            if (unchecked(Environment.TickCount - modeKeyAt) > 250) { modeKeyAt = 0; return; }
+            int m = Ime.GetMode();
+            if (m >= 0) CachedMode = m;
+        }
+
         /// <summary>선택한 글이 없어서 한/영 키를 원래대로 전환해 줌 → 사용자가 직접 바꾼 것으로 침 (한/영 유지 기능이 되돌리지 않게)</summary>
         public void UserToggledMode() { hangulKeyPressed = true; verifyTarget = -1; }
 
@@ -2371,6 +2460,10 @@ namespace HanEngAuto
             if (vk >= 0xA0 && vk <= 0xA5) { if (tapVk != vk) tapVk = vk; return false; }
             if (vk == 0x10 || vk == 0x11 || vk == 0x12) return false;
             tapVk = 0;
+
+            // 창을 바꾸자마자 치면 0.15초 뒤의 확인(Tick)이 새 창의 첫 글자까지 지웠음 → 첫 키에서 바로 새 단어로 시작
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg != lastForeground) { lastForeground = fg; imeGuardDone = false; Reset(); }
 
             bool ctrl = Native.Down(0x11), alt = Native.Down(0x12), win = Native.Down(0x5B) || Native.Down(0x5C);
             bool shift = Native.Down(0x10);
@@ -2450,10 +2543,12 @@ namespace HanEngAuto
             if (vk == VK_BACK)
             {
                 last = null;
-                if (tail.Length > 0) tail.Length--;
+                bool wasTail = tail.Length > 0;
+                if (wasTail) tail.Length--;
                 else if (buffer.Count > 0) Backspace();
                 else history.Clear();   // 띄어쓰기를 지움 → 앞 단어와 이어지지 않음
                 UpdatePreview();
+                if (wasTail) Composing = false;
                 return false;
             }
 
@@ -2466,6 +2561,7 @@ namespace HanEngAuto
                 tail.Append(tc);
                 last = null;
                 UpdatePreview();
+                Composing = false;   // 숫자를 치면 조합이 끝남
                 return false;
             }
 
@@ -2537,7 +2633,11 @@ namespace HanEngAuto
             segs.Add(0);
             composeClosed = false;
             skipWord = false;
+            Composing = false;
         }
+
+        /// <summary>한글을 조합 중 (WPF 는 이때 I 커서 대신 조합 중인 글자가 통째로 깜빡임)</summary>
+        public static volatile bool Composing;
 
         /// <summary>미리보기의 X: 지금 치는 단어는 Space 를 쳐도 안 바꿈 (앞 단어 다시 검사에도 안 씀)</summary>
         public void SkipWord()
@@ -2599,14 +2699,53 @@ namespace HanEngAuto
             if (buffer.Count == 0) { ClearWord(); dirty = false; }
         }
 
+        /// <summary>
+        /// 지금 치는 단어가 실제로 찍힌 한/영. 화면 글자를 읽을 수 있으면 그것을 따르고, 못 읽으면 Windows 가 알려 준 값(처음과 지금이 다르면 -1).
+        /// Windows 가 영문 상태를 한글이라고 알려 주면 dkssud 를 이미 안녕으로 친 줄 알고 아무것도 안 바꿨음 (다른 노트북에서 확인)
+        /// </summary>
+        int WordModeNow(int mode)
+        {
+            if (mode < 0) return -1;
+            string t = tail.ToString(), eng = Detector.EnglishText(buffer) + t, han = Hangul.Join(Hangul.Compose(buffer, segs)) + t;
+            int want = Math.Max(eng.Length, han.Length);
+            foreach (PrevWord p in history) want += p.Keys.Count + p.Tail.Length + 1;
+            string text = WordCheck.BeforeCaret(want);
+            int seen = ModeRule.FromScreen(text, eng, han);
+            if (seen >= 0 && seen != wordMode)
+            {
+                // 앞 단어들도 잘못 읽은 상태로 기억했을 수 있음 → 화면 글자로 하나씩 다시 확인하고, 모르는 단어부터 그 앞은 잊음
+                ModeFixes++;
+                if (ModeRule.TakeEnd(ref text, eng, han) < 0) text = text.Substring(0, text.Length - (han.Length - 1));   // 조합 중인 마지막 글자가 빠진 경우
+                for (int i = history.Count - 1; i >= 0; i--)
+                {
+                    int m = ScreenMode(history[i], ref text);
+                    if (m < 0) { history.RemoveRange(0, i + 1); break; }
+                    history[i].Mode = m;
+                }
+            }
+            return seen >= 0 ? seen : mode == wordMode ? mode : -1;
+        }
+
+        /// <summary>띄어쓴 앞 단어가 실제로 찍힌 한/영 (text 끝에서 그 단어를 잘라 냄)</summary>
+        static int ScreenMode(PrevWord p, ref string text)
+        {
+            return ModeRule.TakeEnd(ref text, Detector.EnglishText(p.Keys) + p.Tail + " ", Hangul.Join(Hangul.Compose(p.Keys, p.Segs)) + p.Tail + " ");
+        }
+
+        public int ModeFixes;   // 화면 글자로 한/영을 바로잡은 횟수 (진단용)
+
         bool TryConvert(int triggerVk, string trig)
         {
             if (skipWord) return false;
             int mode = Ime.GetMode();
-            if (mode < 0 || mode != wordMode) return false;
+            if (mode < 0) return false;
 
-            Decision d;
-            lock (detector.Ignore) d = detector.Decide(buffer, mode == 1, segs);
+            Decision asEng, asHan;
+            lock (detector.Ignore) { asEng = detector.Decide(buffer, false, segs); asHan = detector.Decide(buffer, true, segs); }
+            if (asEng.Kind == ConvertKind.None && asHan.Kind == ConvertKind.None) return false;   // 어느 쪽이든 바꿀 것이 없으면 화면을 읽지 않음
+            mode = WordModeNow(mode);
+            if (mode < 0) return false;
+            Decision d = mode == 1 ? asHan : asEng;
             if (d.Kind == ConvertKind.None) return false;
 
             string t = tail.ToString();
@@ -2696,13 +2835,16 @@ namespace HanEngAuto
             int mode = Ime.GetMode();
             if (buffer.Count > 0)
             {
-                if (dirty || mode < 0 || mode != wordMode) return false;
+                if (dirty || (mode = WordModeNow(mode)) < 0) return false;
                 keys = new List<Stroke>(buffer); t = tail.ToString(); after = ""; flipSegs = new List<int>(segs);
             }
             else if (justSpaced && history.Count > 0)
             {
                 PrevWord p = history[history.Count - 1];
-                if (mode < 0 || mode != p.Mode) return false;
+                if (mode < 0) return false;
+                string text = WordCheck.BeforeCaret(p.Keys.Count + p.Tail.Length + 1);
+                int seen = ScreenMode(p, ref text);
+                if (seen >= 0) mode = seen; else if (mode != p.Mode) return false;
                 keys = p.Keys; t = p.Tail; after = " "; flipSegs = p.Segs;
             }
             else return false;
@@ -2791,16 +2933,22 @@ namespace HanEngAuto
             uint tid = Native.GetWindowThreadProcessId(fg, out pid);
             long hkl = Native.GetKeyboardLayout(tid).ToInt64();
             focus = fg;
-            if ((hkl & 0xFFFF) != 0x0412) return IntPtr.Zero;   // 한국어 키보드가 아님
+            if ((hkl & 0xFFFF) != 0x0412)   // 한국어 키보드가 아님
+            {
+                Why = KoreanLayout() == IntPtr.Zero ? "이 컴퓨터에 한국어 키보드가 없음 (Windows 설정 → 언어에서 추가)" : "한국어 입력기가 아님 (Win + Space 로 한국어 선택)";
+                return IntPtr.Zero;
+            }
             // 설정·계산기 같은 UWP 앱과 시작 메뉴 검색은 바깥 틀만 보여서 늘 "영문"으로 읽힘 → 모름으로 처리 (그 가짜 영문을 기억해 다른 창까지 영어로 바꾸던 문제)
             var cls = new StringBuilder(64);
             Native.GetClassName(fg, cls, cls.Capacity);
-            if (cls.ToString() == "ApplicationFrameWindow" || cls.ToString() == "Windows.UI.Core.CoreWindow") return IntPtr.Zero;
+            if (cls.ToString() == "ApplicationFrameWindow" || cls.ToString() == "Windows.UI.Core.CoreWindow") { Why = "설정·시작 메뉴 같은 Windows 기본 창에서는 동작하지 않음"; return IntPtr.Zero; }
+            Why = "이 창의 한/영 상태를 읽을 수 없음";
 
             var gti = new Native.GUITHREADINFO();
             gti.cbSize = GtiSize;
             if (Native.GetGUIThreadInfo(tid, ref gti) && gti.hwndFocus != IntPtr.Zero) focus = gti.hwndFocus;
-            return Native.ImmGetDefaultIMEWnd(focus);
+            IntPtr ime = Native.ImmGetDefaultIMEWnd(focus);
+            return ime != IntPtr.Zero ? ime : Native.ImmGetDefaultIMEWnd(fg);
         }
 
         static IntPtr ImeWindow() { IntPtr f; return ImeWindow(out f); }
@@ -2816,6 +2964,7 @@ namespace HanEngAuto
             if (Native.SendMessageTimeout(ime, WM_IME_CONTROL, (IntPtr)IMC_GETCONVERSIONMODE, IntPtr.Zero, 0x2 /*SMTO_ABORTIFHUNG*/, 100, out result) == IntPtr.Zero)
             {
                 AdminWindow = Marshal.GetLastWin32Error() == 5;   // ERROR_ACCESS_DENIED
+                if (AdminWindow) Why = "관리자 권한으로 실행된 창이라 동작할 수 없음";
                 return -1;
             }
             AdminWindow = false;
@@ -2827,6 +2976,17 @@ namespace HanEngAuto
         /// 이런 창에는 키 입력을 보지도 보내지도 못하므로 이 프로그램도 관리자 권한으로 실행해야 함.
         /// </summary>
         public static volatile bool AdminWindow;
+
+        /// <summary>한/영을 모를 때(-1) 그 이유</summary>
+        public static volatile string Why;
+
+        /// <summary>설치된 키보드 번호 목록 (진단용, 0412 = 한국어)</summary>
+        public static string Layouts()
+        {
+            var list = new IntPtr[16];
+            int n = Native.GetKeyboardLayoutList(list.Length, list);
+            return string.Join(", ", Array.ConvertAll(list, h => (h.ToInt64() & 0xFFFFFFFF).ToString("X8")), 0, n);
+        }
 
         /// <summary>설치된 한국어 키보드 (없으면 0)</summary>
         public static IntPtr KoreanLayout()

@@ -147,12 +147,40 @@ namespace HanEngAuto
             Check(!ModeRule.ShouldLearn(0, false, false, 1), "한/영 유지: 버튼에 머물기만 하면 '영'을 기억하지 않음");
             Check(ModeRule.ShouldLearn(0, true, false, 1) && ModeRule.ShouldLearn(0, false, true, 1), "한/영 유지: 글자를 치거나 한/영을 바꾸면 기억");
             Check(ModeRule.ShouldLearn(1, false, false, -1) && !ModeRule.ShouldLearn(-1, true, true, 1), "한/영 유지: 처음엔 그냥 기억, 모르는 상태는 안 기억");
+            Check(ModeRule.FromScreen("가 dkssud", "dkssud", "안녕") == 0 && ModeRule.FromScreen("abc 안녕", "dkssud", "안녕") == 1, "화면 글자로 한/영 확인");
+            Check(ModeRule.FromScreen(null, "dkssud", "안녕") == -1 && ModeRule.FromScreen("녕", "dkssud", "안녕") == -1 && ModeRule.FromScreen("", "r", "ㄱ") == -1, "화면 글자를 모르면 -1");
+            Check(ModeRule.FromScreen("ㅗ디ㅣ", "hello", "ㅗ디ㅣㅐ") == 1, "조합 중인 마지막 글자가 빠져도 한글로 봄");
+            Check(CaretMath.Unscaled(27, 26.6, 1.75) && !CaretMath.Unscaled(47, 26.6, 1.75) && CaretMath.Unscaled(27, 26.6, 1.25) && !CaretMath.Unscaled(33, 26.6, 1.25), "옛 WPF 글자 높이로 배율 여부 구분");
+            Func<int, int, int, int, string> line = (x0, wd, top, bot) =>   // 13x28 흰 바탕(위아래 여유 4)에 검은 세로선을 그리고 찾음
+            {
+                var px = new int[13 * 28]; int st, wi;
+                for (int i = 0; i < px.Length; i++) px[i] = i % 13 >= x0 && i % 13 < x0 + wd && i / 13 >= top && i / 13 < bot ? 0 : 0xFFFFFF;
+                return CaretMath.FindLine(px, 13, 28, 4, 6, out st, out wi) ? st + "/" + wi : "-";
+            };
+            Check(line(7, 1, 4, 24) == "7/1" && line(6, 2, 4, 24) == "6/2" && line(5, 1, 4, 24) == "5/1", "캐럿 선을 픽셀로 찾음");
+            Check(line(6, 1, 6, 18) == "-" && line(5, 1, 0, 28) == "-" && line(3, 1, 4, 24) == "-", "글자 획·테두리·먼 선은 캐럿으로 안 봄");
+            foreach (string w in new[] { "audit", "dial", "spent", "width", "turkey", "Antivirus", "tornado" })
+                Check(d.Decide(K(w), false).Kind == ConvertKind.None, "영문으로 친 영어는 그대로: " + w);
+            foreach (string w in new[] { "togo", "goth", "dory" })
+                Check(d.Decide(K(w), false).Kind == ConvertKind.ToHangul, "한국어와 키가 같은 드문 영어는 한글로: " + w);
+            string scr = "rk 나 ";
+            Check(ModeRule.TakeEnd(ref scr, "sk ", "나 ") == 1 && ModeRule.TakeEnd(ref scr, "rk ", "가 ") == 0 && scr == "" && ModeRule.TakeEnd(ref scr, "a", "ㅁ") == -1, "앞 단어들의 한/영을 화면 글자로 확인");
+            Decide(d, "cuTek", true, ConvertKind.None, null);             // 쳤다 (cuT다 로 바뀌던 문제)
+            Decide(d, "cuTek", false, ConvertKind.ToHangul, "쳤다");
+            Decide(d, "goTdmf", true, ConvertKind.None, null);            // 했을
+            Decide(d, "AIrk", true, ConvertKind.ToHangul, "AI가");        // 대문자 약자·첫 글자 대문자는 그대로 나눔
+            Decide(d, "if", true, ConvertKind.ToEnglish, "if");
+            Decide(d, "was", true, ConvertKind.ToEnglish, "was");
             Check(ForceWord.Target("dot") == "앳" && ForceWord.Target("Dot") == "앳", "항상 바꿀: dot 을 적으면 앳으로 바뀜");
             Check(ForceWord.Target("go") == "해" && ForceWord.Target("앳") == "dot", "항상 바꿀: go→해, 앳→dot");
             Check(ForceWord.Target("") == "" && ForceWord.Target("a1") == "", "항상 바꿀: 빈칸·숫자는 거절");
             Check(CaretMath.Refine(new Rectangle(488, 154, 1, 28), new Rectangle(489, 152, 1, 30)).X == 489, "Refine: 엇갈리면 큰 쪽 (UIA)");
             Check(CaretMath.Refine(new Rectangle(4653, 848, 1, 20), new Rectangle(4652, 847, 1, 21)).X == 4653, "Refine: 엇갈리면 큰 쪽 (MSAA)");
             Check(CaretMath.Refine(new Rectangle(488, 154, 1, 28), new Rectangle(600, 152, 1, 30)).X == 488, "Refine: 먼 UIA 값은 무시");
+            Check(CaretMath.Stretch(new Rectangle(13, 1, 1, 28), new Point(4415, 100), 1.25) == Rectangle.FromLTRB(4431, 101, 4433, 137), "Stretch: 늘려 그린 창");
+            Check(CaretMath.Stretch(new Rectangle(13, 1, 1, 28), new Point(4415, 100), 1) == new Rectangle(4428, 101, 1, 28), "Stretch: 비율 1이면 그대로");
+            Check(CaretMath.RangeX(4610, 4612, true) == 4610 && CaretMath.RangeX(1241, 1244, true) == 1241, "RangeX: 빈 칸은 네모 왼쪽 끝");
+            Check(CaretMath.RangeX(1264, 1289, false) == 1289 && CaretMath.RangeX(488, 489, false) == 488, "RangeX: 글자는 오른쪽 끝");
             Check(CaretMath.Refine(new Rectangle(488, 154, 1, 28), null).X == 488, "Refine: UIA 없으면 MSAA");
             Check(CaretMath.Ease(0, 100, 0, 0.045) == 0, "Ease dt=0 -> 안 움직임");
             float e1 = CaretMath.Ease(0, 100, 0.016, 0.045), e2 = CaretMath.Ease(CaretMath.Ease(0, 100, 0.008, 0.045), 100, 0.008, 0.045), e3 = CaretMath.Ease(0, 100, 0.15, 0.045);
