@@ -8,122 +8,50 @@ using System.Windows.Forms;
 
 namespace HanEngAuto
 {
-    /// <summary>둥근 on/off 스위치</summary>
-    sealed class Toggle : Control
-    {
-        bool on;
-        public Color OnColor = Art.Blue;
-        public Color OffColor = Color.FromArgb(203, 213, 225);
-        public event EventHandler CheckedChanged;
-
-        public Toggle()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            Size = new Size(46, 26);
-            Cursor = Cursors.Hand;
-            TabStop = true;
-        }
-
-        public bool Checked
-        {
-            get { return on; }
-            set { if (on == value) return; on = value; Invalidate(); if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty); }
-        }
-
-        /// <summary>이벤트 없이 값만 맞춤</summary>
-        public void Set(bool value) { if (on != value) { on = value; Invalidate(); } }
-
-        protected override void OnClick(EventArgs e) { Focus(); Checked = !Checked; base.OnClick(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) Checked = !Checked; base.OnKeyDown(e); }
-        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
-        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
-        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
-
-        // 부모 배경(그라데이션 등)을 그대로 비치게 함
-        /// <summary>부모의 바탕만 그리는 함수 (있으면 부모 전체 대신 이것만 그림 → 부모 글자가 비쳐 그려지는 문제 방지)</summary>
-        public Action<Graphics> BackgroundPainter;
-
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            if (Parent == null) { base.OnPaintBackground(e); return; }
-            GraphicsState st = e.Graphics.Save();
-            e.Graphics.TranslateTransform(-Left, -Top);
-            if (BackgroundPainter != null) { BackgroundPainter(e.Graphics); e.Graphics.Restore(st); return; }
-            var pe = new PaintEventArgs(e.Graphics, new Rectangle(Left, Top, Width, Height));
-            InvokePaintBackground(Parent, pe);
-            InvokePaint(Parent, pe);
-            e.Graphics.Restore(st);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float h = Height - 2, w = Width - 2;
-            using (var path = new GraphicsPath())
-            {
-                path.AddArc(1, 1, h, h, 90, 180);
-                path.AddArc(1 + w - h, 1, h, h, 270, 180);
-                path.CloseFigure();
-                using (var b = new SolidBrush(Enabled ? (on ? OnColor : OffColor) : Color.FromArgb(226, 232, 240))) g.FillPath(b, path);
-                if (Focused) using (var p = new Pen(Color.FromArgb(120, OnColor), 1.5f)) g.DrawPath(p, path);
-            }
-            float k = h - 6;
-            float x = on ? 1 + w - k - 3 : 4;
-            using (var shadow = new SolidBrush(Color.FromArgb(40, 0, 0, 0))) g.FillEllipse(shadow, x, 4.5f, k, k);
-            g.FillEllipse(Brushes.White, x, 4, k, k);
-        }
-    }
-
     sealed class MainForm : Form
     {
-        static readonly Color Bg = Color.FromArgb(246, 247, 249);
-        static readonly Color CardBg = Color.White;
-        static readonly Color Text1 = Color.FromArgb(17, 24, 39);
-        static readonly Color Text2 = Color.FromArgb(100, 116, 139);
-        static readonly Color LineC = Color.FromArgb(229, 231, 235);
-        static readonly Color Green = Color.FromArgb(22, 163, 74);
+        static readonly string[] PageNames = { "홈", "변환", "단축키", "단어", "화면 표시", "키보드·마우스", "게임", "일반" };
+        const int Home = 0, Words = 3, Game = 6;
 
-        const int W = 540, H = 720, PageTop = 136;
         readonly TrayApp app;
-        float k = 1f;   // 화면 배율 (DPI / 96)
+        readonly float k;          // 화면 배율 (DPI / 96)
+        readonly int rowW;         // 한 줄의 너비
+        readonly bool dark;        // 이 창을 만들 때의 색
+        public int CurrentPage;
 
         // 글꼴은 창이 뜬 모니터의 배율에 맞춰 픽셀 단위로 만듦 (모니터마다 배율이 달라도 글자가 칸에 맞음)
-        Font fBase, fBold, fSmall, fTitle, fVer, fInput, fWord;
-        public int CurrentPage;
+        readonly Font fBase, fBold, fSmall, fTitle, fState, fInput;
+        readonly ToolTip tip = new ToolTip { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 30000 };
+        readonly List<Page> pages = new List<Page>();
+        readonly List<Btn> navs = new List<Btn>();
+
+        Toggle tMaster, tConvert, tTail, tCaps, tKeep, tStartup, tAdmin, tCloseTray, tLearn, tHideIdle, tHideTyping, tAc, tFs, tRecheck, tCapsTimer, tCapsHangul, tWinGames;
+        Picker cbLevel, cbImeGuard, cbCaretMark, cbTheme, cbPreview, cbNotify;
+        NumBox numLearn, numIdle, numCaps;
+        KeyList klUndo, klConvert, klSel, klTrigger, klCancel, klPunct;
+        Panel stateCard, guardCard;
+        string guardTitle = "", guardText = "", guardDiag = "";
+        EntryList lstRecent, lstWords, lstGames;
+        Label lblRecent, lblWords, lblWordsEmpty, lblGamesEmpty;
+        Btn btnRecent, tabIgnore, tabForce;
+        TextBox txtWord, txtGame;
+        bool recentOpen, forceTab;
+        int shownRecent = -1, shownRecentIgnore = -1, shownWords = -1;
+        AppState shownState = (AppState)(-1);
+        string shownStatus = "";
+        bool loading;
+
+        int S(float v) { return (int)Math.Round(v * k); }
 
         Font PxFont(float pt, FontStyle style = FontStyle.Regular)
         {
             return new Font("Malgun Gothic", pt * 96f / 72f * k, style, GraphicsUnit.Pixel);
         }
 
-        Panel header;
-        Toggle tMaster, tConvert, tTail, tNotify, tCaps, tKeep, tStartup, tAdmin, tCloseTray, tLearn, tHideIdle, tHideTyping, tAc, tFs, tRecheck, tPreview, tCapsTimer, tCapsHangul, tWinGames;
-        ComboBox cbLevel, cbImeGuard, cbCaretMark;
-        Label lblDiag;
-        TextBox txtForce;
-        ListBox lstForce;
-        readonly List<string> forceItems = new List<string>();
-        KeyList klUndo, klConvert, klSel, klTrigger, klCancel, klPunct;
-        NumericUpDown numLearn, numIdle, numCaps;
-        readonly List<Label> navs = new List<Label>();
-        readonly List<Panel> pages = new List<Panel>();
-        Panel navLine;
-        Label lblGuard, lblGuardDetail;
-        Panel guardDot;
-        TextBox txtGames, txtWord;
-        ListBox lstRecent, lstIgnore;
-        readonly List<string> ignoreKeys = new List<string>();
-        int shownRecent = -1, shownIgnore = -1;
-        AppState shownState = (AppState)(-1);
-        string shownStatus = "";
-        bool loading;
-
         /// <summary>
         /// 반드시 Dpi.PerMonitor() 안에서 만들 것 → 창이 "모니터별 배율" 창이 되어 어느 모니터에서도 선명하게 보임.
         /// </summary>
-        /// <param name="page">처음 보여줄 탭</param>
+        /// <param name="page">처음 보여줄 메뉴</param>
         /// <param name="center">이 점이 있는 모니터 가운데에 띄움 (null 이면 마우스가 있는 모니터)</param>
         /// <param name="topLeft">있으면 가운데 대신 창 왼쪽 위를 여기에 (모니터를 옮겨 다시 만들 때)</param>
         public MainForm(TrayApp app, int page = 0, Point? center = null, Point? topLeft = null)
@@ -132,46 +60,39 @@ namespace HanEngAuto
             Point at = center ?? Cursor.Position;
             Rectangle wa = Screen.FromPoint(at).WorkingArea;
             k = Dpi.ScaleAt(at);
-            fBase = PxFont(9f); fBold = PxFont(9.5f, FontStyle.Bold); fSmall = PxFont(8.25f);
-            fTitle = PxFont(14f, FontStyle.Bold); fVer = PxFont(8.25f, FontStyle.Bold); fInput = PxFont(11f); fWord = PxFont(10f);
+            Theme.Use(app.S.ThemeMode);
+            dark = Theme.Dark;
+            fBase = PxFont(10.5f); fBold = PxFont(10.5f, FontStyle.Bold); fSmall = PxFont(9.5f);
+            fTitle = PxFont(16f, FontStyle.Bold); fState = PxFont(14f, FontStyle.Bold); fInput = PxFont(11.5f);
 
-            AutoScaleMode = AutoScaleMode.None;   // 배치는 96dpi 기준으로 하고 아래에서 직접 확대
+            AutoScaleMode = AutoScaleMode.None;   // 모든 크기를 S() 로 직접 확대
             Text = AppInfo.Title;
             Font = fBase;
-            BackColor = Bg;
+            BackColor = Theme.Bg;
+            ForeColor = Theme.Ink;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.Manual;
-            ClientSize = new Size(W, H);
+            // 화면이 작으면(저해상도 노트북 등) 화면 안에 맞춤. 넘치는 내용은 페이지마다 스크롤
+            Size frame = SizeFromClientSize(Size.Empty);
+            ClientSize = new Size(Math.Min(S(820), wa.Width - frame.Width), Math.Min(S(620), wa.Height - frame.Height));
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            BuildHeader();
-            BuildNav(new[] { "변환", "단축키", "표시", "단어 목록", "키보드·마우스", "자동 일시 정지" });
-            pages.Add(BuildConvertPage());
-            pages.Add(BuildHotkeyPage());
-            pages.Add(BuildDisplayPage());
-            pages.Add(BuildWordsPage());
-            pages.Add(BuildMousePage());
-            pages.Add(BuildGamePage());
-            foreach (var p in pages) Controls.Add(p);
-
-            if (k != 1f) Scale(new SizeF(k, k));
-
-            // 화면이 작으면(저해상도 노트북 등) 창을 화면 안에 맞추고 스크롤로 봄
-            Size full = ClientSize;
-            int frameW = Width - ClientSize.Width, frameH = Height - ClientSize.Height;
-            if (full.Width + frameW > wa.Width || full.Height + frameH > wa.Height)
+            int side = S(176);
+            rowW = ClientSize.Width - side - S(26) * 2;
+            BuildNav(side);
+            foreach (Func<Page> build in new Func<Page>[] { BuildHome, BuildConvert, BuildHotkeys, BuildWords, BuildDisplay, BuildMouse, BuildGame, BuildGeneral })
             {
-                AutoScroll = true;
-                AutoScrollMinSize = full;
-                ClientSize = new Size(Math.Min(full.Width + SystemInformation.VerticalScrollBarWidth, wa.Width - frameW),
-                                      Math.Min(full.Height, wa.Height - frameH));
+                Page p = build();
+                p.Bounds = new Rectangle(side, 0, ClientSize.Width - side, ClientSize.Height);
+                pages.Add(p);
+                Controls.Add(p);
             }
             Location = Dpi.Place(wa, Size, topLeft);
+            Theme.Title(this);
 
-            SelectPage(Math.Max(0, Math.Min(page, pages.Count - 1)));
             LoadValues();
-            RefreshAll();
+            SelectPage(Math.Max(0, Math.Min(page, pages.Count - 1)));
         }
 
         /// <summary>
@@ -201,6 +122,7 @@ namespace HanEngAuto
                     return;
             }
             base.WndProc(ref m);
+            if (m.Msg == 0x001A /*WM_SETTINGCHANGE*/ && ActiveForm == this) CheckTheme();
         }
         bool reopening, moving, dpiPending;
 
@@ -213,10 +135,18 @@ namespace HanEngAuto
             BeginInvoke((MethodInvoker)delegate { app.ReopenWindow(page, center, topLeft); });
         }
 
+        // 윈도우의 밝게/어둡게가 바뀌면 그 색으로 다시 만듦. 다른 창을 쓰는 중이면 이 창으로 돌아왔을 때 (창이 앞으로 튀어나오지 않게)
+        void CheckTheme()
+        {
+            if (!reopening && WindowState == FormWindowState.Normal && Theme.WantDark(app.S.ThemeMode) != dark) Reopen(Bounds);
+        }
+        protected override void OnActivated(EventArgs e) { base.OnActivated(e); CheckTheme(); }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             base.OnFormClosed(e);
-            foreach (Font f in new[] { fBase, fBold, fSmall, fTitle, fVer, fInput, fWord }) if (f != null) f.Dispose();
+            tip.Dispose();
+            foreach (Font f in new[] { fBase, fBold, fSmall, fTitle, fState, fInput }) f.Dispose();
         }
 
         void LoadValues()
@@ -225,12 +155,11 @@ namespace HanEngAuto
             Settings s = app.S;
             tConvert.Set(s.AutoConvert);
             tTail.Set(s.TailIgnore);
-            tNotify.Set(s.Notify);
+            cbNotify.SelectedIndex = s.Notify;
             tCaps.Set(s.CapsAuto);
             tCapsTimer.Set(s.CapsTimer);
             tCapsHangul.Set(s.CapsHangul);
             numCaps.Value = s.CapsSec;
-            UpdateCapsEnabled();
             tKeep.Set(s.KeepMode);
             tStartup.Set(TrayApp.IsStartup());
             tAdmin.Set(s.RunAsAdmin);
@@ -243,22 +172,20 @@ namespace HanEngAuto
             klPunct.Keys = s.PunctKeys;
             cbLevel.SelectedIndex = s.Level;
             cbImeGuard.SelectedIndex = s.ImeGuard;
-            cbCaretMark.SelectedIndex = s.CaretMark;
+            cbCaretMark.SelectedIndex = Array.IndexOf(Marks.Ids, s.CaretMark);
+            cbTheme.SelectedIndex = s.ThemeMode;
             tRecheck.Set(s.Recheck);
-            tPreview.Set(s.Preview);
+            cbPreview.SelectedIndex = s.Preview;
             tLearn.Set(s.LearnUndo);
             numLearn.Value = s.LearnCount;
-            numLearn.Enabled = s.LearnUndo;
             tHideIdle.Set(s.HideIdle);
             numIdle.Value = s.HideIdleSec;
-            numIdle.Enabled = s.HideIdle;
             tHideTyping.Set(s.HideTyping);
             tAc.Set(s.AcGuard);
             tFs.Set(s.FullscreenGuard);
             tWinGames.Set(s.WinGames);
-            var games = new List<string>(s.Games);
-            games.Sort();
-            txtGames.Text = string.Join("\r\n", games.ConvertAll(g => g + ".exe"));
+            ShowGames();
+            UpdateEnabled();
             loading = false;
         }
 
@@ -266,130 +193,227 @@ namespace HanEngAuto
 
         // 창을 닫으면 창만 해제되고 프로그램은 트레이에서 계속 동작 (메모리 절약)
 
-        // ── 헤더 ──
-        void BuildHeader()
+        // ── 왼쪽 메뉴 ──
+        void BuildNav(int side)
         {
-            header = new DoubleBufferedPanel { Location = new Point(0, 0), Size = new Size(W, 92) };
-            header.Paint += PaintHeader;
-            Controls.Add(header);
-
-            tMaster = new Toggle { Location = new Point(W - 70, 33), OnColor = Green, OffColor = Color.FromArgb(120, 255, 255, 255), BackgroundPainter = PaintHeaderBackground };
-            tMaster.CheckedChanged += delegate { if (!loading) app.SetEnabled(tMaster.Checked); RefreshAll(); };
-            header.Controls.Add(tMaster);
-
-            var btnHelp = new HeaderButton { BackgroundPainter = PaintHeaderBackground, Text = "사용 설명서", Location = new Point(W - 192, 14), Size = new Size(108, 28), Font = fBase };
-            btnHelp.Click += delegate { app.ShowHelp(this); };
-            header.Controls.Add(btnHelp);
-            var btnBackup = new HeaderButton { BackgroundPainter = PaintHeaderBackground, Text = "백업·복원 ▾", Location = new Point(W - 192, 50), Size = new Size(108, 28), Font = fBase };
-            var backupMenu = new ContextMenuStrip();
-            backupMenu.Items.Add(new ToolStripMenuItem("설정 내보내기 (백업)...", null, delegate { app.ExportSettings(this); }));
-            backupMenu.Items.Add(new ToolStripMenuItem("설정 가져오기 (복원)...", null, delegate { app.ImportSettings(this); }));
-            backupMenu.Items.Add(new ToolStripMenuItem("문제 진단 저장...", null, delegate { app.SaveDiagnosis(this); }));
-            btnBackup.Click += delegate { backupMenu.Show(btnBackup, new Point(0, btnBackup.Height)); };
-            header.Controls.Add(btnBackup);
-        }
-
-        /// <summary>헤더의 그라데이션 바탕만 그림 (위에 놓인 버튼·스위치가 비쳐 보이게 할 때 사용)</summary>
-        void PaintHeaderBackground(Graphics g)
-        {
-            Color bg = Art.StateColor(app.State);
-            using (var b = new LinearGradientBrush(header.ClientRectangle, ControlPaint.Light(bg, 0.15f), ControlPaint.Dark(bg, 0.12f), 0f))
-                g.FillRectangle(b, header.ClientRectangle);
-        }
-
-        void PaintHeader(object sender, PaintEventArgs e)
-        {
-            AppState st = app.State;
-            Color bg = Art.StateColor(st);
-            string status = st == AppState.Paused ? "일시 정지됨 · 오른쪽 스위치로 켜세요" : app.StatusText;
-            Graphics g = e.Graphics;
-            PaintHeaderBackground(g);
-            Art.StateIcon(g, new RectangleF(20 * k, 20 * k, 52 * k, 52 * k), st, true);
-
-            TextRenderer.DrawText(g, AppInfo.Name, fTitle, new Point((int)(84 * k), (int)(18 * k)), Color.White);
-            Size ts = TextRenderer.MeasureText(AppInfo.Name, fTitle);
-            string ver = "v" + AppInfo.Version;
-            Size vs = TextRenderer.MeasureText(ver, fVer);
-            var vr = new Rectangle((int)(84 * k) + ts.Width, (int)(18 * k) + (ts.Height - vs.Height) / 2 + (int)(2 * k), vs.Width + (int)(4 * k), vs.Height);
-            using (var vp = Art.RoundRect(vr, vr.Height / 2f))
-            using (var vb = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillPath(vb, vp);
-            TextRenderer.DrawText(g, ver, fVer, vr, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-
-            // 멈춘 이유가 길 수 있어서 두 줄까지 (오른쪽 버튼 앞에서 줄바꿈)
-            TextRenderer.DrawText(g, status, fBase, new Rectangle((int)(86 * k), (int)(50 * k), (int)((W - 192 - 86 - 6) * k), (int)(40 * k)), Color.FromArgb(230, 255, 255, 255), TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        }
-
-        // ── 탭 ──
-        void BuildNav(string[] names)
-        {
-            var nav = new Panel { Location = new Point(0, 92), Size = new Size(W, 44), BackColor = CardBg };
-            nav.Paint += delegate (object s, PaintEventArgs e) { using (var p = new Pen(LineC)) e.Graphics.DrawLine(p, 0, nav.Height - 1, nav.Width, nav.Height - 1); };
-            int x = 10;
-            for (int i = 0; i < names.Length; i++)
+            var nav = new Panel { Size = new Size(side, ClientSize.Height), BackColor = Theme.Side };
+            int h = S(40), y = S(12);
+            for (int i = 0; i < PageNames.Length; i++)
             {
                 int idx = i;
-                int w = (int)(TextRenderer.MeasureText(names[i], fBold).Width / k) + 28;   // 나중에 Scale 로 확대되므로 96dpi 기준으로
-                var l = new Label
-                {
-                    Text = names[i], AutoSize = false, TextAlign = ContentAlignment.MiddleCenter,
-                    Location = new Point(x, 0), Size = new Size(w, 42), Cursor = Cursors.Hand, Font = fBold
-                };
-                l.Click += delegate { SelectPage(idx); };
-                nav.Controls.Add(l);
-                navs.Add(l);
-                x += w + 2;
+                bool last = i == PageNames.Length - 1;   // '일반'은 맨 아래
+                var b = new Btn(PageNames[i], fBase, Look.Nav) { Bounds = new Rectangle(S(8), last ? Math.Max(y, ClientSize.Height - h - S(12)) : y, side - S(16), h) };
+                b.Click += delegate { SelectPage(idx); };
+                nav.Controls.Add(b);
+                navs.Add(b);
+                y += h + S(2);
             }
-            navLine = new Panel { BackColor = Art.Blue, Height = 3 };
-            nav.Controls.Add(navLine);
-            navLine.BringToFront();
             Controls.Add(nav);
         }
 
         void SelectPage(int idx)
         {
             CurrentPage = idx;
-            using (Dpi.PerMonitor())   // 이 탭의 컨트롤들이 처음 만들어질 때도 모니터별 배율로
+            using (Dpi.PerMonitor())   // 이 페이지의 컨트롤들이 처음 만들어질 때도 모니터별 배율로
                 for (int i = 0; i < pages.Count; i++) pages[i].Visible = i == idx;
-            for (int i = 0; i < navs.Count; i++) navs[i].ForeColor = i == idx ? Art.Blue : Text2;
-            int pad = (int)(12 * k);
-            navLine.Bounds = new Rectangle(navs[idx].Left + pad, navs[idx].Bottom - (int)(1 * k), navs[idx].Width - pad * 2, Math.Max(2, (int)(3 * k)));
-            if (idx == 2 || idx == 3) { shownIgnore = shownRecent = -1; RefreshAll(); }
+            for (int i = 0; i < navs.Count; i++) navs[i].Selected = i == idx;
+            RefreshAll();
         }
 
-        Panel NewPage()
+        // ── 페이지 부품 ──
+        Page NewPage(string title)
         {
-            return new Panel { Location = new Point(0, PageTop), Size = new Size(W, H - PageTop), BackColor = Bg, Visible = false };
+            var p = new Page { Padding = new Padding(S(26), S(18), 0, S(24)) };
+            Text1(p, title, fTitle, Theme.Ink, 0, 8);
+            return p;
         }
 
-        Panel Card(Control parent, int y, int h)
+        Label Text1(Control parent, string text, Font f, Color c, int top = 0, int bottom = 0)
         {
-            var c = new Panel { Location = new Point(16, y), Size = new Size(W - 32, h), BackColor = CardBg };
-            c.Paint += delegate (object s, PaintEventArgs e) { using (var p = new Pen(LineC)) e.Graphics.DrawRectangle(p, 0, 0, c.Width - 1, c.Height - 1); };
-            parent.Controls.Add(c);
-            return c;
-        }
-
-        Label Lbl(Control parent, string text, Font f, Color c, int x, int y, int w, int h)
-        {
-            var l = new Label { Text = text, Font = f, ForeColor = c, Location = new Point(x, y), Size = new Size(w, h), BackColor = Color.Transparent };
+            var l = new PlainText { Text = text, Font = f, ForeColor = c, AutoSize = true, MaximumSize = new Size(rowW, 0), Margin = new Padding(0, S(top), 0, S(bottom)), Padding = Padding.Empty, UseMnemonic = false };
             parent.Controls.Add(l);
             return l;
         }
 
-        /// <summary>제목 + 설명 + 오른쪽 컨트롤(스위치/선택상자/숫자) 한 줄</summary>
-        T Row<T>(Panel card, int y, int h, string title, string desc, T right, bool lastRow) where T : Control
+        void Heading(Page p, string text) { Text1(p, text, fBold, Theme.Sub, 22, 2); }
+
+        /// <summary>? 버튼: 마우스를 올리거나 누르면 자세한 설명</summary>
+        Btn Hint(string text)
         {
-            int rightW = right.Width + 24;
-            Lbl(card, title, fBold, Text1, 16, y + 10, card.Width - rightW - 16, 22);
-            Lbl(card, desc, fSmall, Text2, 16, y + 31, card.Width - rightW - 16, h - 33);
-            right.Location = new Point(card.Width - right.Width - 18, y + (h - right.Height) / 2);
-            card.Controls.Add(right);
-            if (!lastRow)
-                card.Controls.Add(new Panel { Location = new Point(16, y + h - 1), Size = new Size(card.Width - 32, 1), BackColor = LineC });
-            return right;
+            if (text == null) return null;
+            var b = new Btn("?", fSmall, Look.Hint);
+            // 길면 두세 줄로 (도구 설명은 저절로 줄을 바꾸지 않음)
+            var sb = new System.Text.StringBuilder();
+            int col = 0;
+            foreach (string w in text.Split(' '))
+            {
+                if (col > 0 && col + w.Length > 40) { sb.Append('\n'); col = 0; }
+                else if (col > 0) sb.Append(' ');
+                sb.Append(w); col += w.Length + 1;
+            }
+            string wrapped = sb.ToString();
+            tip.SetToolTip(b, wrapped);
+            b.AccessibleDescription = text;
+            b.Click += delegate { tip.Show(wrapped, b, 0, b.Height + S(4), 10000); };
+            b.LostFocus += delegate { tip.Hide(b); };
+            return b;
         }
 
-        Toggle NewToggle() { return new Toggle { BackColor = CardBg }; }
+        RowPanel Row(Control p, string title, string desc, string hint, Control right, bool sub = false)
+        {
+            var r = new RowPanel(title, desc, Hint(hint), right, null, fBold, fSmall, rowW, sub ? S(18) : 0);
+            p.Controls.Add(r);
+            return r;
+        }
+
+        Toggle NewToggle() { return new Toggle { Size = new Size(S(42), S(24)) }; }
+        Toggle Switch(Page p, string title, string desc, string hint, Action<bool> set, bool sub = false)
+        {
+            Toggle t = NewToggle();
+            Row(p, title, desc, hint, t, sub);
+            t.CheckedChanged += delegate { set(t.Checked); UpdateEnabled(); Save(); };
+            return t;
+        }
+
+        Picker Choice(Page p, string title, string desc, string hint, string[] items, Action<int> set)
+        {
+            var c = new Picker(items, fBase);
+            Row(p, title, desc, hint, c);
+            c.SelectedIndexChanged += delegate { set(c.SelectedIndex); Save(); };
+            return c;
+        }
+
+        NumBox Number(Page p, string title, string desc, int min, int max, Action<int> set)
+        {
+            var n = new NumBox(fBase, min, max);
+            Row(p, title, desc, null, n, true);
+            n.ValueChanged += delegate { set(n.Value); Save(); };
+            n.Box.AccessibleName = title;
+            return n;
+        }
+
+        Btn Button1(string text, Action click)
+        {
+            var b = new Btn(text, fBase);
+            b.Click += delegate { click(); };
+            return b;
+        }
+
+        /// <summary>글자 칸 + 추가 버튼</summary>
+        TextBox Input(Page p, string hint, Action add)
+        {
+            var btn = new Btn("추가", fBase, Look.Primary);
+            var f = new Field(fInput, rowW - btn.Width - S(8), 1, hint);
+            btn.Height = f.Height;
+            btn.Left = f.Width + S(8);
+            btn.Click += delegate { add(); f.Box.Focus(); };
+            f.Box.KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { add(); e.SuppressKeyPress = true; } };
+            f.Box.AccessibleName = hint;
+            var box = new Panel { Size = new Size(rowW, f.Height), Margin = new Padding(0, S(10), 0, S(6)) };
+            box.Controls.Add(f);
+            box.Controls.Add(btn);
+            p.Controls.Add(box);
+            return f.Box;
+        }
+
+        EntryList List(Page p, string button, int maxRows, Action<Entry> pressed)
+        {
+            var l = new EntryList(fBase, rowW, button, maxRows) { Visible = false };
+            l.Pressed += pressed;
+            p.Controls.Add(l);
+            return l;
+        }
+
+        /// <summary>켜고 끔에 따라 딸린 줄을 흐리게</summary>
+        void UpdateEnabled()
+        {
+            On(tCapsHangul, tCaps.Checked);
+            On(tCapsTimer, tCaps.Checked);
+            On(numCaps, tCaps.Checked && tCapsTimer.Checked);
+            On(numIdle, tHideIdle.Checked);
+            On(numLearn, tLearn.Checked);
+        }
+        static void On(Control c, bool on) { ((RowPanel)c.Parent).On = on; }
+
+        // ── 홈 ──
+        Page BuildHome()
+        {
+            Page p = NewPage("홈");
+            stateCard = new DoubleBufferedPanel { Size = new Size(rowW, S(96)), Margin = Padding.Empty };
+            stateCard.Paint += PaintState;
+            tMaster = new Toggle { Size = new Size(S(60), S(34)), BackColor = Theme.Soft, Text = "프로그램 켜기" };
+            tMaster.Location = new Point(rowW - tMaster.Width - S(22), (stateCard.Height - tMaster.Height) / 2);
+            tMaster.CheckedChanged += delegate { app.SetEnabled(tMaster.Checked); RefreshAll(); };
+            stateCard.Controls.Add(tMaster);
+            p.Controls.Add(stateCard);
+
+            Heading(p, "연습장");
+            Text1(p, "영문 상태로 dkssud 를 치고 Space 를 눌러 보세요.", fSmall, Theme.Sub, 0, 6);
+            var practice = new Field(fInput, rowW, 4);
+            practice.Box.AccessibleName = "연습장";
+            p.Controls.Add(practice);
+
+            // 최근 변환 기록은 버튼을 눌러야 보임 (창을 열 때마다 다시 숨겨짐)
+            Heading(p, "최근 변환 기록");
+            btnRecent = Button1("기록 보기", delegate { recentOpen = !recentOpen; shownRecent = -1; btnRecent.Text = recentOpen ? "기록 숨기기" : "기록 보기"; RefreshAll(); });
+            btnRecent.Width = TextRenderer.MeasureText("기록 숨기기", fBase).Width + fBase.Height;
+            btnRecent.Margin = new Padding(0, S(4), 0, S(6));
+            p.Controls.Add(btnRecent);
+            lblRecent = Text1(p, "", fSmall, Theme.Sub);
+            lstRecent = List(p, "앞으로 바꾸지 않기", 50, e => { app.AddIgnore((string)e.Tag); RefreshAll(); });   // 남기려던 모습 그대로
+            return p;
+        }
+
+        void PaintState(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Theme.Box(g, stateCard.ClientRectangle, S(12), Theme.Soft, Theme.Soft);
+            Art.StateIcon(g, new RectangleF(S(22), S(20), S(56), S(56)), app.State);
+            // "동작 중 · 지금 한글 모드" → 큰 글자 / 작은 글자
+            string[] part = shownStatus.Split(new[] { " · " }, 2, StringSplitOptions.None);
+            string more = part.Length > 1 ? part[1] : "스위치를 켜면 다시 동작합니다";
+            int x = S(96), w = tMaster.Left - x - S(12);
+            TextRenderer.DrawText(g, part[0], fState, new Rectangle(x, S(16), w, fState.Height), Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            // 멈춘 이유가 길 수 있어서 두 줄까지
+            TextRenderer.DrawText(g, more, fSmall, new Rectangle(x, S(18) + fState.Height, w, fSmall.Height * 2), Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        // ── 변환 ──
+        Page BuildConvert()
+        {
+            Page p = NewPage("변환");
+            tConvert = Switch(p, "자동 한/영 변환", "한/영을 잘못 두고 친 단어를 고칩니다.", "dkssud → 안녕, ㅗ디ㅣㅐ → hello", v => app.S.AutoConvert = v);
+            cbLevel = Choice(p, "판단 민감도", "얼마나 확실할 때 바꿀지 정합니다.", "신중: 확실할 때만 바꿉니다. 보통: 기본입니다. 적극: 애매해도 바꿔서 잘못 바뀌는 일이 늘 수 있습니다.",
+                new[] { "신중", "보통", "적극" }, v => { app.S.Level = v; app.Detector.Level = v; });
+            tTail = Switch(p, "끝의 숫자·기호는 빼고 판단", "dkssud123 → 안녕123", "끝의 숫자와 ~ ^ 는 그대로 두고 앞부분만 고칩니다.", v => app.S.TailIgnore = v);
+            tRecheck = Switch(p, "앞 단어도 다시 검사", "rk dkssud → 가 안녕", "단어가 바뀌면 바로 앞의 안 바뀐 단어를 최대 4개까지 다시 봅니다.", v => app.S.Recheck = v);
+            tKeep = Switch(p, "입력칸을 옮겨도 한/영 유지", "마지막에 쓰던 한/영 상태로 맞춥니다.", null, v => app.S.KeepMode = v);
+            cbImeGuard = Choice(p, "한국어 입력기 지키기", "윈도우가 영어 자판으로 바꿨을 때 할 일입니다.", "영어(미국) 자판 등으로 바뀌면 알려 주거나 한국어로 되돌립니다.",
+                new[] { "끄기", "알려 주기", "자동으로 되돌리기" }, v => app.S.ImeGuard = v);
+            return p;
+        }
+
+        // ── 단축키 ──
+        Page BuildHotkeys()
+        {
+            Page p = NewPage("단축키");
+            klTrigger = Keys1(p, 3, "자동 변환", "이 키를 치면 방금 친 단어를 검사합니다.", null, v => app.S.TriggerKeys = v);
+            klPunct = Keys1(p, 5, "문장부호·Tab 에서도 변환", "모두 빼면 이 기능이 꺼집니다.", null, v => app.S.PunctKeys = v);
+            klCancel = Keys1(p, 4, "이번 단어는 바꾸지 않기", "치는 중에 누르면 친 그대로 둡니다.", null, v => app.S.CancelKeys = v);
+            klConvert = Keys1(p, 1, "지금 바로 바꾸기", "치던 단어를 판단 없이 반대로 바꿉니다.", "방금 띄어쓴 단어에도 됩니다.", v => app.S.ConvertKeys = v);
+            klSel = Keys1(p, 2, "선택한 글 바꾸기", "드래그로 선택한 글을 통째로 바꿉니다.", null, v => app.S.SelKeys = v);
+            klUndo = Keys1(p, 0, "되돌리기", "바뀐 직후 누르면 원래대로 돌아갑니다.", null, v => app.S.UndoKeys = v);
+            return p;
+        }
+
+        KeyList Keys1(Page p, int which, string title, string desc, string hint, Action<List<HotKey>> set)
+        {
+            var kl = new KeyList(fBase, Theme.Bg, rowW);
+            kl.Validate = hk => CheckHotkey(hk, which);
+            kl.Changed += delegate { set(kl.Keys); Save(); };
+            p.Controls.Add(new RowPanel(title, desc, Hint(hint), null, kl, fBold, fSmall, rowW, 0));
+            return kl;
+        }
 
         /// <returns>쓸 수 없는 키면 안내 문구, 괜찮으면 null</returns>
         /// <param name="which">0: 되돌리기, 1: 지금 바로 변환, 2: 선택한 글 변환, 3: 자동 변환 키, 4: 자동 변환 취소 키, 5: 문장부호 변환 키</param>
@@ -414,303 +438,47 @@ namespace HanEngAuto
             return null;
         }
 
-        NumericUpDown NewNumber(int min, int max)
+        // ── 단어 ──
+        Page BuildWords()
         {
-            return new NumericUpDown { Minimum = min, Maximum = max, Width = 64, TextAlign = HorizontalAlignment.Center, Font = fBase };
-        }
-
-        // ── 변환 ──
-        Panel BuildConvertPage()
-        {
-            Panel p = NewPage();
-            p.AutoScroll = true;   // 줄이 창 높이를 넘어서 이 탭만 스크롤 (창을 키우면 작은 화면에서 넘침)
-            const int RH = 66;
-            Panel card = Card(p, 16, RH * 9);
-            card.Width -= 18;   // 세로 스크롤 막대 자리 (가로 스크롤 막대가 생기지 않게)
-            tConvert = Row(card, 0, RH, "자동 한/영 변환", "dkssud → 안녕, ㅗ디ㅣㅐ → hello 처럼 모드를 잘못 두고 친 단어를 고칩니다.", NewToggle(), false);
-            cbLevel = NewCombo(new[] { "신중", "보통", "적극" });
-            Row(card, RH, RH, "판단 민감도", "신중: 확실할 때만 · 보통: 기본 · 적극: 애매해도 바꿈 (잘못 바뀌는 일이 늘 수 있음)", cbLevel, false);
-            tTail = Row(card, RH * 2, RH, "끝에 붙은 숫자·기호는 빼고 판단", "dkssud123, dkssud~ 처럼 끝의 숫자와 ~ ^ 는 그대로 두고 앞부분만 고칩니다.", NewToggle(), false);
-            tRecheck = Row(card, RH * 3, RH, "앞 단어도 다시 검사", "단어가 바뀌면 바로 앞의 안 바뀐 단어(최대 4개)도 다시 봅니다. (rk dkssud → 가 안녕)", NewToggle(), false);
-            tKeep = Row(card, RH * 4, RH, "입력칸을 옮겨도 한/영 유지", "다른 입력칸을 클릭해도 마지막에 쓰던 한/영 상태로 맞춥니다.", NewToggle(), false);
-            cbImeGuard = NewCombo(new[] { "끄기", "알려 주기", "자동으로 되돌리기" });
-            Row(card, RH * 5, RH, "한국어 입력기 지키기", "Windows 가 영어(미국) 자판 등으로 바꿔 버렸을 때 알려 주거나 한국어로 되돌립니다.", cbImeGuard, false);
-            tStartup = Row(card, RH * 6, RH, "Windows 시작 시 실행", "로그인하면 트레이에서 조용히 시작합니다.", NewToggle(), false);
-            tAdmin = Row(card, RH * 7, RH, "관리자 권한으로 실행", "관리자 권한으로 실행된 프로그램 창에서도 동작합니다. 실행할 때마다 Windows 확인 창이 뜹니다.", NewToggle(), false);
-            tCloseTray = Row(card, RH * 8, RH, "창을 닫아도 트레이에서 계속 실행", "끄면 이 설정 창을 닫을 때 프로그램도 완전히 종료됩니다.", NewToggle(), true);
-
-            tConvert.CheckedChanged += delegate { app.S.AutoConvert = tConvert.Checked; Save(); };
-            cbLevel.SelectedIndexChanged += delegate { app.S.Level = cbLevel.SelectedIndex; app.Detector.Level = app.S.Level; Save(); };
-            tTail.CheckedChanged += delegate { app.S.TailIgnore = tTail.Checked; Save(); };
-            tRecheck.CheckedChanged += delegate { app.S.Recheck = tRecheck.Checked; Save(); };
-            tKeep.CheckedChanged += delegate { app.S.KeepMode = tKeep.Checked; Save(); };
-            cbImeGuard.SelectedIndexChanged += delegate { app.S.ImeGuard = cbImeGuard.SelectedIndex; Save(); };
-            // 레지스트리 쓰기라 빠르지만 창·키보드 처리가 멈추지 않게 백그라운드에서
-            tStartup.CheckedChanged += delegate { if (!loading) { bool on = tStartup.Checked; System.Threading.ThreadPool.QueueUserWorkItem(delegate { try { TrayApp.SetStartup(on); } catch (Exception ex) { Paths.Write("startup: " + ex.Message); } }); } };
-
-            tCloseTray.CheckedChanged += delegate { app.S.CloseToTray = tCloseTray.Checked; Save(); };
-            tAdmin.CheckedChanged += delegate
+            Page p = NewPage("단어");
+            tabIgnore = new Btn("바꾸지 않을 단어", fBase, Look.Tab) { BackColor = Theme.Key };
+            tabForce = new Btn("항상 바꿀 단어", fBase, Look.Tab) { BackColor = Theme.Key };
+            int pad = S(3);
+            tabIgnore.Location = new Point(pad, pad);
+            tabForce.Location = new Point(tabIgnore.Right, pad);
+            var tabs = new DoubleBufferedPanel { Size = new Size(tabForce.Right + pad, tabForce.Height + pad * 2), Margin = new Padding(0, S(2), 0, S(10)) };
+            tabs.Paint += delegate (object s, PaintEventArgs e) { Theme.Box(e.Graphics, tabs.ClientRectangle, S(8), Theme.Key, Theme.Key); };
+            tabs.Controls.Add(tabIgnore);
+            tabs.Controls.Add(tabForce);
+            tabIgnore.Click += delegate { SelectWords(false); };
+            tabForce.Click += delegate { SelectWords(true); };
+            p.Controls.Add(tabs);
+            lblWords = Text1(p, "", fSmall, Theme.Sub);
+            txtWord = Input(p, "단어 입력", AddWord);
+            lblWordsEmpty = Text1(p, "아직 없습니다. 위에 단어를 적고 추가를 누르세요.", fSmall, Theme.Sub, 6, 6);
+            lstWords = List(p, "빼기", 6, e =>
             {
-                if (loading) return;
-                app.S.RunAsAdmin = tAdmin.Checked; Save();
-                if (tAdmin.Checked && !Elevation.IsAdmin)
-                {
-                    if (MessageBox.Show(this, "지금 관리자 권한으로 다시 시작할까요?\n(Windows 확인 창이 뜹니다. '아니요'를 누르면 다음 실행부터 적용됩니다.)", AppInfo.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes
-                        && !app.RestartElevated())
-                        MessageBox.Show(this, "Windows 확인 창에서 취소되어 지금은 일반 권한으로 계속 실행합니다.", AppInfo.Name);
-                }
-                else if (!tAdmin.Checked && Elevation.IsAdmin)
-                    MessageBox.Show(this, "다음에 실행할 때부터 일반 권한으로 실행됩니다.", AppInfo.Name);
-            };
-
-            Lbl(p, "각 설정이 하는 일은 위쪽 '사용 설명서'에 자세히 나와 있습니다.", fSmall, Text2, 18, 16 + RH * 9 + 12, W - 36, 20);
-            return p;
-        }
-
-        ComboBox NewCombo(string[] items)
-        {
-            var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, Font = fBase };
-            c.Items.AddRange(items);
-            return c;
-        }
-
-        // ── 단축키 ──
-        Panel BuildHotkeyPage()
-        {
-            Panel p = NewPage();
-            p.AutoScroll = true;   // 키를 많이 넣으면 길어짐
-            const int RH = 66;
-            Panel card = Card(p, 16, 100);
-            card.Width -= 18;   // 세로 스크롤 막대 자리
-            int listW = card.Width - 32;
-            klTrigger = new KeyList(fBase, CardBg, listW);
-            klPunct = new KeyList(fBase, CardBg, listW);
-            klCancel = new KeyList(fBase, CardBg, listW);
-            klConvert = new KeyList(fBase, CardBg, listW);
-            klSel = new KeyList(fBase, CardBg, listW);
-            klUndo = new KeyList(fBase, CardBg, listW);
-            var rows = new List<Tuple<string, string, KeyList>>
-            {
-                Tuple.Create("자동 변환 키", "이 키를 치면 방금 친 단어를 검사해서 고칩니다. 기본: Space, Enter", klTrigger),
-                Tuple.Create("문장부호·Tab 에서도 변환", "문장부호나 Tab 을 칠 때도 고칩니다. 모두 지우면 이 기능이 꺼집니다. 기본: . , ? ! ; : ) ] } Tab", klPunct),
-                Tuple.Create("자동 변환 취소 키", "단어를 치는 중에 누르면 그 단어는 친 그대로 두고 바꾸지 않습니다. 기본: Esc", klCancel),
-                Tuple.Create("지금 바로 변환 키", "치던 단어나 방금 띄어쓴 단어를 판단 없이 반대로 바꿉니다.", klConvert),
-                Tuple.Create("선택한 글 변환 키", "드래그로 선택한 글을 통째로 한↔영 바꿉니다.", klSel),
-                Tuple.Create("되돌리기 키", "변환 직후 누르면 원래 글자와 모드로 돌아갑니다. 기본: Backspace", klUndo),
-            };
-            var titles = new List<Label>();
-            var descs = new List<Label>();
-            var lines = new List<Panel>();
-            foreach (var r in rows)
-            {
-                titles.Add(Lbl(card, r.Item1, fBold, Text1, 16, 0, listW, 22));
-                descs.Add(Lbl(card, r.Item2, fSmall, Text2, 16, 0, listW, 36));
-                card.Controls.Add(r.Item3);
-                var line = new Panel { Size = new Size(listW, 1), BackColor = LineC, Left = 16 };
-                card.Controls.Add(line);
-                lines.Add(line);
-            }
-            Panel learnCard = Card(p, 0, RH * 2);
-            learnCard.Width -= 18;
-            tLearn = Row(learnCard, 0, RH, "되돌린 단어 자동으로 예외 추가", "되돌린 단어는 이번 실행 동안 안 바꾸고, 아래 횟수만큼 되돌리면 예외로 저장합니다.", NewToggle(), false);
-            numLearn = Row(learnCard, RH, RH, "예외 단어로 저장할 횟수", "같은 단어를 이 횟수만큼 되돌리면 영구 저장합니다. (1~10회)", NewNumber(1, 10), true);
-            Label lblPractice = Lbl(p, "연습장 — 변환과 단축키를 여기서 시험해 보세요", fBold, Text1, 18, 0, card.Width - 4, 22);
-            Label lblPracticeEx = Lbl(p, "예: 영문 상태로 dkssudgktpdy 를 치고 Space · 친 글을 선택하고 '선택한 글 변환' 키", fSmall, Text2, 18, 0, card.Width - 4, 18);
-            var practice = new TextBox
-            {
-                Left = 16, Size = new Size(card.Width, 110), Multiline = true,
-                ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.FixedSingle, Font = fInput, AcceptsReturn = true
-            };
-            p.Controls.Add(practice);
-
-            // 키를 넣고 빼면 목록 높이가 바뀌므로 줄 위치를 다시 계산
-            Action layout = delegate
-            {
-                int scroll = p.AutoScrollPosition.Y;   // 스크롤된 상태에서도 위치가 어긋나지 않게
-                float sc = titles[0].Height / 22f;     // 창을 화면 배율만큼 키운 뒤에 다시 계산할 때도 같은 간격 (만들 때 22px 였던 제목 높이로 배율을 알아냄)
-                Func<int, int> S = v => (int)Math.Round(v * sc);
-                int y = 0;
-                for (int i = 0; i < rows.Count; i++)
-                {
-                    titles[i].Top = y + S(10);
-                    descs[i].Top = y + S(32);
-                    rows[i].Item3.Location = new Point(S(16), y + S(70));
-                    y += S(70) + rows[i].Item3.Height + S(8);
-                    lines[i].Top = y - 1;
-                    lines[i].Visible = i < rows.Count - 1;
-                }
-                card.Height = y;
-                card.Invalidate();
-                learnCard.Top = card.Bottom + S(14);
-                lblPractice.Top = learnCard.Bottom + S(14);
-                lblPracticeEx.Top = lblPractice.Bottom;
-                practice.Top = lblPracticeEx.Bottom + S(4);
-                p.AutoScrollMinSize = new Size(0, practice.Bottom - scroll + S(16));
-            };
-            int which = 3;
-            foreach (KeyList kl in new[] { klTrigger, klPunct, klCancel, klConvert, klSel, klUndo })
-            {
-                int w = kl == klConvert ? 1 : kl == klSel ? 2 : kl == klUndo ? 0 : which++;
-                kl.Validate = hk => CheckHotkey(hk, w);
-                kl.SizeChanged += delegate { layout(); };
-            }
-            klTrigger.Changed += delegate { app.S.TriggerKeys = klTrigger.Keys; Save(); };
-            klPunct.Changed += delegate { app.S.PunctKeys = klPunct.Keys; Save(); };
-            klCancel.Changed += delegate { app.S.CancelKeys = klCancel.Keys; Save(); };
-            klConvert.Changed += delegate { app.S.ConvertKeys = klConvert.Keys; Save(); };
-            klSel.Changed += delegate { app.S.SelKeys = klSel.Keys; Save(); };
-            klUndo.Changed += delegate { app.S.UndoKeys = klUndo.Keys; Save(); };
-            tLearn.CheckedChanged += delegate { app.S.LearnUndo = tLearn.Checked; numLearn.Enabled = tLearn.Checked; Save(); };
-            numLearn.ValueChanged += delegate { app.S.LearnCount = (int)numLearn.Value; Save(); };
-            layout();
-            return p;
-        }
-
-        // ── 표시 ──
-        Panel BuildDisplayPage()
-        {
-            Panel p = NewPage();
-            const int RH = 66;
-            Panel card = Card(p, 16, RH * 3);
-            tNotify = Row(card, 0, RH, "변환 알림", "바뀔 때 입력 위치 근처에 'dkssud → 안녕' 을 잠깐 보여줍니다. X 를 누르면 되돌립니다.", NewToggle(), false);
-            tPreview = Row(card, RH, RH, "입력 중 미리보기", "단어를 치는 동안 Space 를 누르면 어떻게 바뀔지 미리 보여줍니다. 누르면 바로 바뀌고, X 를 누르면 안 바뀝니다.", NewToggle(), false);
-            cbCaretMark = NewCombo(new[] { "끄기", "기본 (한 / A)", "간소화 (색 점)" });
-            Row(card, RH * 2, RH, "입력 위치에 한/영 표시", "글자를 치는 자리(깜빡이는 I 커서) 바로 아래에 '한'/'A', 또는 색 점(한글 파랑 · 영문 회색)을 보여줍니다.", cbCaretMark, true);
-            cbCaretMark.SelectedIndexChanged += delegate { app.S.CaretMark = cbCaretMark.SelectedIndex; Save(); };
-            tNotify.CheckedChanged += delegate { app.S.Notify = tNotify.Checked; Save(); };
-            tPreview.CheckedChanged += delegate { app.S.Preview = tPreview.Checked; Save(); };
-
-            // 최근 변환 기록은 버튼을 눌러야 보임 (창을 열 때마다 다시 숨겨짐)
-            int y = 16 + RH * 3 + 16;
-            var btnShow = FlatButton("최근 변환 기록 보기", 16, y, 180);
-            p.Controls.Add(btnShow);
-            int listH = H - PageTop - (y + 38) - 50;
-            lstRecent = new ListBox { Location = new Point(16, y + 38), Size = new Size(W - 32, listH), BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, Visible = false };
-            p.Controls.Add(lstRecent);
-            var btnToIgnore = FlatButton("선택한 단어는 앞으로 바꾸지 않기", 16, H - PageTop - 42, 240);
-            btnToIgnore.Visible = false;
-            btnToIgnore.Click += delegate
-            {
-                int i = lstRecent.SelectedIndex;
-                if (i < 0 || i >= app.Recent.Count) return;
-                app.AddIgnore(app.Recent[i].D.Original);   // 남기려던 모습 그대로 (목록에 '딮기 ⥇ elvrl' 처럼 보임)
-                RefreshAll();
-            };
-            p.Controls.Add(btnToIgnore);
-            btnShow.Click += delegate
-            {
-                bool show = !lstRecent.Visible;
-                lstRecent.Visible = btnToIgnore.Visible = show;
-                btnShow.Text = show ? "최근 변환 기록 숨기기" : "최근 변환 기록 보기";
-                shownRecent = -1;
-                if (!show) lstRecent.Items.Clear();
-                RefreshAll();
-            };
-            return p;
-        }
-
-        // ── 단어 목록 ──
-        Panel BuildWordsPage()
-        {
-            Panel p = NewPage();
-            int half = (H - PageTop) / 2;
-
-            // 바꾸지 않을 단어
-            Lbl(p, "바꾸지 않을 단어 (예외)", fBold, Text1, 18, 14, W - 36, 22);
-            Lbl(p, "남길 단어를 그대로 적으세요. 목록의 빨간 X 화살표('넵 ×→ spq')는 넵을 spq 로 바꾸지 않는다는 뜻입니다. 영어(rock)·한글(안녕) 모두 됩니다.",
-                fSmall, Text2, 18, 36, W - 36, 34);
-            lstIgnore = new ListBox { Location = new Point(16, 72), Size = new Size(W - 32, half - 72 - 44), BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false };
-            ArrowList(lstIgnore, true);
-            p.Controls.Add(lstIgnore);
-            txtWord = WordInput(p, lstIgnore, half - 38, delegate { AddIgnoreFromBox(); }, delegate
-            {
-                int i = lstIgnore.SelectedIndex;
-                if (i < 0 || i >= ignoreKeys.Count) return;
-                app.Ignore.Remove(ignoreKeys[i]);
+                if (forceTab) app.Force.Remove((string)e.Tag); else app.Ignore.Remove((string)e.Tag);
                 app.IgnoreVersion++;
                 RefreshAll();
             });
-
-            // 항상 바꿀 단어
-            int y = half + 8;
-            Lbl(p, "항상 바꿀 단어", fBold, Text1, 18, y, W - 36, 22);
-            Lbl(p, "원래는 안 바뀌던 단어를 바뀌게 합니다. 치는 모습 그대로 적으세요. dot 을 넣으면 목록에 'dot → 앳' 으로 보이고, 영문 상태에서 dot 을 치면 앳으로 바뀝니다.",
-                fSmall, Text2, 18, y + 22, W - 36, 34);
-            lstForce = new ListBox { Location = new Point(16, y + 58), Size = new Size(W - 32, (H - PageTop) - (y + 58) - 46), BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false };
-            ArrowList(lstForce, false);
-            p.Controls.Add(lstForce);
-            txtForce = WordInput(p, lstForce, H - PageTop - 40, delegate { AddForceFromBox(); }, delegate
-            {
-                int i = lstForce.SelectedIndex;
-                if (i < 0 || i >= forceItems.Count) return;
-                app.Force.Remove(forceItems[i]);
-                app.IgnoreVersion++;
-                RefreshAll();
-            });
-            foreach (Control c in p.Controls)   // 제목·설명 글자를 눌러도 선택 풀기
-                if (c is Label) c.MouseDown += delegate { lstIgnore.ClearSelected(); lstForce.ClearSelected(); };
+            Heading(p, "자동으로 배우기");
+            tLearn = Switch(p, "되돌린 단어를 자동으로 추가", "여러 번 되돌린 단어는 더 이상 바꾸지 않습니다.", "되돌린 단어는 이번 실행 동안 바꾸지 않고, 아래 횟수만큼 되돌리면 '바꾸지 않을 단어'에 저장합니다.", v => app.S.LearnUndo = v);
+            numLearn = Number(p, "몇 번 되돌리면 추가할지", "1~10회", 1, 10, v => app.S.LearnCount = v);
+            SelectWords(false);
             return p;
         }
 
-        /// <summary>
-        /// '적은 단어 \t 짝 단어' 항목을 가운데 화살표와 함께 그림. 화살표는 글꼴에 없을 수 있어서 직접 그림.
-        /// blocked: 바꾸지 않을 단어 → 빨간 화살표에 X (⥇), 아니면 파란 화살표 (→)
-        /// </summary>
-        void ArrowList(ListBox lb, bool blocked)
+        void SelectWords(bool force)
         {
-            lb.DrawMode = DrawMode.OwnerDrawFixed;
-            lb.ItemHeight = lb.Font.Height + (int)(8 * k);
-            lb.DrawItem += delegate (object s, DrawItemEventArgs e)
-            {
-                if (e.Index < 0) return;
-                e.DrawBackground();
-                bool sel = (e.State & DrawItemState.Selected) != 0;
-                string[] part = lb.Items[e.Index].ToString().Split('\t');
-                var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-                Rectangle b = e.Bounds;
-                int x = b.Left + (int)(8 * k);
-                Size left = TextRenderer.MeasureText(e.Graphics, part[0], e.Font, b.Size, flags);
-                TextRenderer.DrawText(e.Graphics, part[0], e.Font, new Rectangle(x, b.Top, left.Width + 2, b.Height), sel ? e.ForeColor : Text1, flags);
-                if (part.Length < 2) return;
-                float ax = x + left.Width + 10 * k, aw = 26 * k, my = b.Top + b.Height / 2f;
-                Color ac = sel ? e.ForeColor : blocked ? Color.FromArgb(220, 38, 38) : Color.FromArgb(37, 99, 235);
-                var old = e.Graphics.SmoothingMode;
-                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using (var pen = new Pen(ac, Math.Max(1.5f, 1.8f * k)))
-                {
-                    pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                    float hs = 5 * k;
-                    e.Graphics.DrawLine(pen, ax, my, ax + aw, my);
-                    e.Graphics.DrawLine(pen, ax + aw - hs, my - hs, ax + aw, my);
-                    e.Graphics.DrawLine(pen, ax + aw - hs, my + hs, ax + aw, my);
-                    if (blocked)   // 화살표 가운데에 X: 바뀌지 않음
-                    {
-                        float cx = ax + aw / 2 - 1 * k, xs = 4 * k;
-                        e.Graphics.DrawLine(pen, cx - xs, my - xs, cx + xs, my + xs);
-                        e.Graphics.DrawLine(pen, cx - xs, my + xs, cx + xs, my - xs);
-                    }
-                }
-                e.Graphics.SmoothingMode = old;
-                int rx = (int)(ax + aw + 10 * k);
-                TextRenderer.DrawText(e.Graphics, part[1], e.Font, new Rectangle(rx, b.Top, b.Right - rx, b.Height), sel ? e.ForeColor : Text2, flags);
-            };
-        }
-
-        TextBox WordInput(Panel p, ListBox list, int y, MethodInvoker onAdd, MethodInvoker onDelete)
-        {
-            var box = new TextBox { Location = new Point(16, y + 2), Size = new Size(W - 200, 26), BorderStyle = BorderStyle.FixedSingle, Font = fWord };
-            p.Controls.Add(box);
-            var btnAdd = FlatButton("추가", W - 176, y, 76);
-            var btnDel = FlatButton("삭제", W - 92, y, 76);
-            btnAdd.Click += delegate { onAdd(); };
-            btnDel.Click += delegate { onDelete(); };
-            box.KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { onAdd(); e.SuppressKeyPress = true; } };
-            p.Controls.Add(btnAdd);
-            p.Controls.Add(btnDel);
-            // 다른 곳을 누르면 선택(파란 줄)을 풂. 단 그 목록의 '삭제'를 누른 경우는 지울 단어를 알아야 하니 그대로 둠
-            list.Leave += delegate { BeginInvoke((MethodInvoker)delegate { if (ActiveControl != btnDel) list.ClearSelected(); }); };
-            p.MouseDown += delegate { list.ClearSelected(); };   // 빈 곳은 포커스를 안 가져가서 Leave 가 안 생김
-            return box;
+            forceTab = force;
+            tabIgnore.Selected = !force;
+            tabForce.Selected = force;
+            lblWords.Text = force ? "원래 안 바뀌던 단어를 바뀌게 합니다. 치는 모습 그대로 적으세요. (dot → 앳)" : "영어와 한글 모두 됩니다. 남길 단어를 그대로 적으세요.";
+            txtWord.Clear();
+            shownWords = -1;
+            if (pages.Count == PageNames.Length) RefreshAll();
         }
 
         /// <summary>키로만 저장된 단어를 남기려던 모습으로 짐작: 한글 글자로 딱 맞게 조합되고 영어 단어가 아니면 한글 (elvrl → 딮기, rock → rock)</summary>
@@ -721,159 +489,150 @@ namespace HanEngAuto
             return app.Detector.IsEnglishWord(key) ? key : h;
         }
 
-        void AddIgnoreFromBox()
+        void AddWord()
         {
             string w = txtWord.Text.Trim();
-            if (IgnoreStore.Normalize(w).Length == 0) { MessageBox.Show(this, "영문 또는 한글로 입력해 주세요.", AppInfo.Name); return; }
-            app.AddIgnore(w);
+            if (forceTab) w = ForceWord.Target(w);   // 적은 것은 치는 모습, 저장은 바뀐 뒤 모습
+            if (w.Length == 0 || IgnoreStore.Normalize(w).Length == 0)
+            {
+                MessageBox.Show(this, forceTab ? "치는 모습 그대로(영문 또는 한글) 입력해 주세요." : "영문 또는 한글로 입력해 주세요.", AppInfo.Name);
+                return;
+            }
+            if (forceTab) app.AddForce(w); else app.AddIgnore(w);
             txtWord.Clear();
             RefreshAll();
         }
 
-        void AddForceFromBox()
+        // ── 화면 표시 ──
+        Page BuildDisplay()
         {
-            string w = ForceWord.Target(txtForce.Text);   // 적은 것은 치는 모습, 저장은 바뀐 뒤 모습
-            if (w.Length == 0) { MessageBox.Show(this, "치는 모습 그대로(영문 또는 한글) 입력해 주세요.", AppInfo.Name); return; }
-            app.AddForce(w);
-            txtForce.Clear();
-            RefreshAll();
-        }
-
-        // ── 키보드 · 마우스 ──
-        Panel BuildMousePage()
-        {
-            Panel p = NewPage();
-            const int RH = 66;
-
-            Lbl(p, "키보드", fBold, Text1, 18, 12, 200, 22);
-            Panel kcard = Card(p, 38, RH * 3);
-            tCaps = Row(kcard, 0, RH, "Caps Lock 자동으로 끄기", "아래에서 켠 경우에 Caps Lock 을 자동으로 끕니다.", NewToggle(), false);
-            // 시간 줄: 오른쪽에 [켜기/끄기 스위치] [초]
-            tCapsTimer = NewToggle();
-            numCaps = NewNumber(1, 120);
-            var timerBox = new Panel { Size = new Size(tCapsTimer.Width + 10 + numCaps.Width, Math.Max(tCapsTimer.Height, numCaps.Height)), BackColor = CardBg };
-            tCapsTimer.Location = new Point(0, (timerBox.Height - tCapsTimer.Height) / 2);
-            numCaps.Location = new Point(tCapsTimer.Width + 10, (timerBox.Height - numCaps.Height) / 2);
-            timerBox.Controls.Add(tCapsTimer);
-            timerBox.Controls.Add(numCaps);
-            Row(kcard, RH, RH, "시간이 지나면 끄기 (초)", "켜진 뒤 이 시간 동안 대문자를 치지 않으면 끕니다. 대문자를 칠 때마다 다시 셉니다. (1~120초)", timerBox, false);
-            tCapsHangul = Row(kcard, RH * 2, RH, "한글을 치면 끄기", "한글 상태에서 Caps Lock 이 켜진 채 글자를 치면 바로 끄고, 그 글자는 한글로 입력됩니다.", NewToggle(), true);
-            tCaps.CheckedChanged += delegate { app.S.CapsAuto = tCaps.Checked; UpdateCapsEnabled(); Save(); };
-            tCapsTimer.CheckedChanged += delegate { app.S.CapsTimer = tCapsTimer.Checked; UpdateCapsEnabled(); Save(); };
-            tCapsHangul.CheckedChanged += delegate { app.S.CapsHangul = tCapsHangul.Checked; Save(); };
-            numCaps.ValueChanged += delegate { app.S.CapsSec = (int)numCaps.Value; Save(); };
-
-            int my = 38 + RH * 3 + 16;
-            Lbl(p, "마우스", fBold, Text1, 18, my, 200, 22);
-            Panel card = Card(p, my + 26, RH * 3);
-            tHideIdle = Row(card, 0, RH, "마우스를 멈추면 커서 숨기기", "마우스를 정해진 시간 동안 움직이지 않으면 커서를 숨깁니다.", NewToggle(), false);
-            numIdle = Row(card, RH, RH, "숨기기까지 걸리는 시간 (초)", "마우스가 이 시간 동안 멈춰 있으면 숨깁니다. (1~60초)", NewNumber(1, 60), false);
-            tHideTyping = Row(card, RH * 2, RH, "키보드 입력 시 커서 숨기기", "글자를 치기 시작하면 바로 커서를 숨깁니다.", NewToggle(), true);
-
-            tHideIdle.CheckedChanged += delegate { app.S.HideIdle = tHideIdle.Checked; numIdle.Enabled = tHideIdle.Checked; Save(); };
-            numIdle.ValueChanged += delegate { app.S.HideIdleSec = (int)numIdle.Value; Save(); };
-            tHideTyping.CheckedChanged += delegate { app.S.HideTyping = tHideTyping.Checked; Save(); };
-
-            Lbl(p, "마우스를 움직이거나 클릭하면 바로 다시 나타납니다.\n" +
-                   "일부 프로그램이 직접 그리는 커서(게임, 그림 프로그램 등)는 숨겨지지 않을 수 있습니다.\n" +
-                   "일시 정지 또는 자동 일시 정지 중에는 동작하지 않습니다.",
-                fSmall, Text2, 18, my + 26 + RH * 3 + 12, W - 36, 60);
+            Page p = NewPage("화면 표시");
+            cbPreview = Choice(p, "입력 중 미리보기", "Space 를 누르면 어떻게 바뀔지 미리 보여 줍니다.", "누르면 바로 바뀌고, × 를 누르면 그 단어는 안 바뀝니다.", Toast.Names, v => app.S.Preview = v);
+            cbNotify = Choice(p, "변환 알림", "바뀔 때 입력 위치 근처에 잠깐 보여 줍니다.", "되돌리기 화살표를 누르면 원래 글자로 돌아갑니다.", Toast.Names, v => app.S.Notify = v);
+            cbCaretMark = Choice(p, "입력 위치에 한/영 표시", "커서 바로 아래에 지금 상태를 보여 줍니다.", "기본형은 한 또는 A 글자가 보이고, 간소화는 작은 도형만 보입니다. 한글은 모두 파란색입니다.",
+                Marks.Names, v => app.S.CaretMark = Marks.Ids[v]);
             return p;
         }
 
-        // ── 자동 일시 정지 ──
-        Panel BuildGamePage()
+        // ── 키보드 · 마우스 ──
+        Page BuildMouse()
         {
-            Panel p = NewPage();
+            Page p = NewPage("키보드·마우스");
+            Heading(p, "Caps Lock");
+            tCaps = Switch(p, "Caps Lock 자동으로 끄기", "켜 둔 채 잊어버려도 꺼 줍니다.", null, v => app.S.CapsAuto = v);
+            tCapsHangul = Switch(p, "한글을 치면 끄기", "바로 끄고 그 글자는 한글로 입력합니다.", null, v => app.S.CapsHangul = v, true);
+            tCapsTimer = Switch(p, "시간이 지나면 끄기", "대문자를 치지 않으면 끕니다.", "대문자를 칠 때마다 시간을 다시 셉니다.", v => app.S.CapsTimer = v, true);
+            numCaps = Number(p, "기다릴 시간 (초)", "1~120초", 1, 120, v => app.S.CapsSec = v);
+            Heading(p, "마우스 커서");
+            tHideTyping = Switch(p, "글자를 칠 때 숨기기", "마우스를 움직이면 다시 나타납니다.", "커서를 직접 그리는 게임이나 그림 프로그램에서는 숨겨지지 않을 수 있습니다. 일시 정지 중에는 숨기지 않습니다.", v => app.S.HideTyping = v);
+            tHideIdle = Switch(p, "마우스를 멈추면 숨기기", "정한 시간 동안 움직이지 않으면 숨깁니다.", null, v => app.S.HideIdle = v);
+            numIdle = Number(p, "기다릴 시간 (초)", "1~60초", 1, 60, v => app.S.HideIdleSec = v);
+            return p;
+        }
 
-            Panel status = Card(p, 16, 98);
-            guardDot = new DoubleBufferedPanel { Location = new Point(16, 18), Size = new Size(14, 14) };
-            guardDot.Paint += delegate (object s, PaintEventArgs e)
+        // ── 게임 ──
+        Page BuildGame()
+        {
+            Page p = NewPage("게임");
+            guardCard = new DoubleBufferedPanel { Size = new Size(rowW, S(104)), Margin = new Padding(0, 0, 0, S(8)) };
+            var test = Button1("5초 시험", delegate { app.guard.TestUntil = DateTime.Now.AddSeconds(5); });
+            test.BackColor = Theme.Soft;
+            test.Location = new Point(rowW - test.Width - S(22), (guardCard.Height - test.Height) / 2);
+            guardCard.Controls.Add(test);
+            guardCard.Paint += delegate (object s, PaintEventArgs e)
             {
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var b = new SolidBrush(guardDot.ForeColor)) e.Graphics.FillEllipse(b, 0, 0, guardDot.Width - 1, guardDot.Height - 1);
+                Theme.Box(e.Graphics, guardCard.ClientRectangle, S(12), Theme.Soft, Theme.Soft);
+                int x = S(22), w = test.Left - x - S(12);
+                var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+                TextRenderer.DrawText(e.Graphics, guardTitle, fState, new Rectangle(x, S(14), w, fState.Height), Theme.Ink, flags);
+                TextRenderer.DrawText(e.Graphics, guardText, fSmall, new Rectangle(x, S(18) + fState.Height, w, fSmall.Height), Theme.Ink, flags);
+                TextRenderer.DrawText(e.Graphics, guardDiag, fSmall, new Rectangle(x, S(20) + fState.Height + fSmall.Height, w, fSmall.Height), Theme.Sub, flags);
             };
-            status.Controls.Add(guardDot);
-            var btnTest = FlatButton("시험 (5초)", status.Width - 104, 12, 88);
-            btnTest.Click += delegate { app.guard.TestUntil = DateTime.Now.AddSeconds(5); };
-            status.Controls.Add(btnTest);
-            lblGuard = Lbl(status, "", fBold, Text1, 38, 13, status.Width - 150, 22);
-            lblGuardDetail = Lbl(status, "", fSmall, Text2, 38, 36, status.Width - 50, 20);
-            // 실제 상태를 그대로 보여줌 (후킹 핸들이 있는지 직접 확인)
-            lblDiag = Lbl(status, "", fSmall, Text1, 38, 62, status.Width - 50, 30);
+            p.Controls.Add(guardCard);
 
-            Panel card = Card(p, 126, 244);
-            tAc = Row(card, 0, 92, "안티치트 감지 시 완전히 멈추기 (권장)", "Vanguard, EasyAntiCheat, BattlEye, FACEIT, nProtect, BlackCipher, XIGNCODE 등이 실행 중이면 키보드 후킹을 해제하고 어떤 입력도 보내지 않습니다.", NewToggle(), false);
-            tFs = Row(card, 92, 76, "전체 화면 프로그램에서 멈추기", "제목 표시줄 없이 화면 전체를 덮는 창이 앞에 있으면 멈춥니다.", NewToggle(), false);
-            tWinGames = Row(card, 168, 76, "윈도우가 아는 게임에서 멈추기", "윈도우 게임 바가 게임으로 기억한 프로그램이 앞에 있으면 멈춥니다. 아래 목록에 적지 않아도 됩니다.", NewToggle(), true);
-            tWinGames.CheckedChanged += delegate { app.S.WinGames = tWinGames.Checked; Save(); };
+            tAc = NewToggle();
+            Row(p, "안티치트가 있으면 멈추기", "권장. 키보드 감시를 완전히 끕니다.", "Vanguard, EasyAntiCheat, BattlEye, FACEIT, nProtect, BlackCipher, XIGNCODE 등이 실행 중이면 어떤 입력도 보지 않고 보내지도 않습니다.", tAc);
             tAc.CheckedChanged += delegate
             {
-                if (loading) return;
                 if (!tAc.Checked && MessageBox.Show(this, "안티치트가 실행 중일 때도 키보드 후킹과 키 입력 주입이 동작하게 됩니다.\n게임에 따라 매크로로 오인될 수 있습니다. 정말 끌까요?",
                         "안티치트 감지 끄기", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 { tAc.Set(true); return; }
                 app.S.AcGuard = tAc.Checked; Save();
             };
-            tFs.CheckedChanged += delegate { app.S.FullscreenGuard = tFs.Checked; Save(); };
+            tFs = Switch(p, "전체 화면 프로그램에서 멈추기", "화면 전체를 덮는 창이 앞에 있으면 멈춥니다.", null, v => app.S.FullscreenGuard = v);
+            tWinGames = Switch(p, "윈도우가 아는 게임에서 멈추기", "윈도우 게임 바가 기억한 게임이면 멈춥니다.", null, v => app.S.WinGames = v);
 
-            Lbl(p, "직접 지정할 프로그램 (실행 파일 이름, 한 줄에 하나)", fBold, Text1, 18, 386, W - 170, 22);
-            var btnPick = FlatButton("실행 중에서 고르기", W - 150, 380, 134);
-            btnPick.Click += delegate { PickRunning(); };
-            p.Controls.Add(btnPick);
-            txtGames = new TextBox
-            {
-                Location = new Point(16, 414), Size = new Size(W - 32, 84), Multiline = true,
-                ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.FixedSingle
-            };
-            txtGames.TextChanged += delegate
-            {
-                if (loading) return;
-                app.S.Games.Clear();
-                foreach (string line in txtGames.Lines) { string n = Guard.Normalize(line); if (n.Length > 0) app.S.Games.Add(n); }
-                Save();
-            };
-            p.Controls.Add(txtGames);
-
-            Lbl(p, "이 프로그램은 다른 프로그램(게임 포함)의 프로세스를 열거나 메모리를 읽고 쓰지 않으며, DLL 주입이나 드라이버를 쓰지 않습니다. " +
-                   "자동 일시 정지 중에는 후킹 자체가 없어 이 프로그램을 실행하지 않은 것과 같습니다.",
-                 fSmall, Text2, 18, 506, W - 36, 52);
+            Heading(p, "직접 지정한 프로그램");
+            Text1(p, "이 프로그램이 앞에 있으면 멈춥니다.", fSmall, Theme.Sub);
+            txtGame = Input(p, "실행 파일 이름 (예: MapleStory.exe)", delegate { if (AddGames(new[] { txtGame.Text })) txtGame.Clear(); });
+            lblGamesEmpty = Text1(p, "아직 없습니다.", fSmall, Theme.Sub, 6, 6);
+            lstGames = List(p, "빼기", 200, e => { app.S.Games.Remove((string)e.Tag); Save(); ShowGames(); });
+            var pick = Button1("실행 중인 프로그램에서 고르기", PickRunning);
+            pick.Margin = new Padding(0, S(12), 0, S(12));
+            p.Controls.Add(pick);
+            Text1(p, "이 프로그램은 다른 프로그램(게임 포함)을 열거나 메모리를 읽고 쓰지 않으며, DLL 주입이나 드라이버를 쓰지 않습니다.", fSmall, Theme.Sub);
             return p;
         }
 
-        /// <summary>Caps Lock 줄들: 맨 위 스위치가 꺼져 있으면 아래 줄은 흐리게</summary>
-        void UpdateCapsEnabled()
+        void ShowGames()
         {
-            tCapsTimer.Enabled = tCaps.Checked;
-            tCapsHangul.Enabled = tCaps.Checked;
-            numCaps.Enabled = tCaps.Checked && tCapsTimer.Checked;
+            var games = new List<string>(app.S.Games);
+            games.Sort();
+            lstGames.Fill(games.ConvertAll(g => new Entry { Text = g + ".exe", Tag = g }));
+            lblGamesEmpty.Visible = games.Count == 0;
         }
 
-        /// <summary>"실행 중에서 고르기": 지금 창이 떠 있는 프로그램 목록에서 체크한 것을 직접 지정 목록에 더함</summary>
+        bool AddGames(IEnumerable<string> names)
+        {
+            bool any = false;
+            foreach (string s in names) { string n = Guard.Normalize(s.Trim().Trim('"').Substring(s.Trim().Trim('"').LastIndexOf('\\') + 1)); if (n.Length > 0) { app.S.Games.Add(n); any = true; } }
+            if (any) { Save(); ShowGames(); }
+            return any;
+        }
+
+        /// <summary>지금 창이 떠 있는 프로그램 목록에서 체크한 것을 직접 지정 목록에 더함</summary>
         void PickRunning()
         {
-            var have = new HashSet<string>();
-            foreach (string line in txtGames.Lines) { string n = Guard.Normalize(line); if (n.Length > 0) have.Add(n); }
-            using (var dlg = new ProgramPicker(have))
-            {
-                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Picked.Count == 0) return;
-                var lines = new List<string>(txtGames.Lines);
-                while (lines.Count > 0 && lines[lines.Count - 1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-                foreach (string n in dlg.Picked) lines.Add(n + ".exe");
-                txtGames.Text = string.Join("\r\n", lines);   // TextChanged 에서 저장됨
-            }
+            using (var dlg = new ProgramPicker(app.S.Games))
+                if (dlg.ShowDialog(this) == DialogResult.OK) AddGames(dlg.Picked);
         }
 
-        Button FlatButton(string text, int x, int y, int w)
+        // ── 일반 ──
+        Page BuildGeneral()
         {
-            var b = new Button
+            Page p = NewPage("일반");
+            tStartup = NewToggle();
+            Row(p, "윈도우를 켤 때 실행", "트레이에서 조용히 시작합니다.", null, tStartup);
+            // 레지스트리 쓰기라 빠르지만 창·키보드 처리가 멈추지 않게 백그라운드에서
+            tStartup.CheckedChanged += delegate { bool on = tStartup.Checked; System.Threading.ThreadPool.QueueUserWorkItem(delegate { try { TrayApp.SetStartup(on); } catch (Exception ex) { Paths.Write("startup: " + ex.Message); } }); };
+            tCloseTray = Switch(p, "창을 닫아도 계속 실행", "끄면 창을 닫을 때 프로그램도 끝납니다.", null, v => app.S.CloseToTray = v);
+            tAdmin = Switch(p, "관리자 권한으로 실행", "관리자 권한 창에서도 동작합니다.", "실행할 때마다 윈도우 확인 창이 뜹니다.", v => app.S.RunAsAdmin = v);
+            tAdmin.CheckedChanged += delegate
             {
-                Text = text, Location = new Point(x, y), Size = new Size(w, 30), FlatStyle = FlatStyle.Flat,
-                BackColor = CardBg, ForeColor = Text1, Cursor = Cursors.Hand
+                if (tAdmin.Checked && !Elevation.IsAdmin)
+                {
+                    if (MessageBox.Show(this, "지금 관리자 권한으로 다시 시작할까요?\n(Windows 확인 창이 뜹니다. '아니요'를 누르면 다음 실행부터 적용됩니다.)", AppInfo.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes
+                        && !app.RestartElevated())
+                        MessageBox.Show(this, "Windows 확인 창에서 취소되어 지금은 일반 권한으로 계속 실행합니다.", AppInfo.Name);
+                }
+                else if (!tAdmin.Checked && Elevation.IsAdmin)
+                    MessageBox.Show(this, "다음에 실행할 때부터 일반 권한으로 실행됩니다.", AppInfo.Name);
             };
-            b.FlatAppearance.BorderColor = Color.FromArgb(203, 213, 225);
-            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(241, 245, 249);
-            return b;
+            cbTheme = Choice(p, "화면 색", "설정 창을 밝게 또는 어둡게 보여 줍니다.", null, new[] { "윈도우 설정 따름", "밝게", "어둡게" }, v => app.S.ThemeMode = v);
+            cbTheme.SelectedIndexChanged += delegate { if (!loading) CheckTheme(); };
+
+            Btn export = Button1("저장", delegate { app.ExportSettings(this); }), import = Button1("가져오기", delegate { app.ImportSettings(this); });
+            var two = new Panel { Size = new Size(export.Width + S(8) + import.Width, export.Height) };
+            import.Left = export.Width + S(8);
+            two.Controls.Add(export);
+            two.Controls.Add(import);
+            Row(p, "백업과 복원", "설정, 단어, 단축키를 파일 하나로 저장합니다.", null, two);
+            Row(p, "문제 진단", "안 될 때 상태를 파일로 저장합니다.", "안 되는 창에서 한두 단어를 친 뒤 누르세요. 친 글자는 들어가지 않습니다.", Button1("저장", delegate { app.SaveDiagnosis(this); }));
+            Btn update = null;
+            update = Button1("업데이트 확인", delegate { Updater.Check(this, update); });
+            Row(p, "프로그램 버전", "지금 v" + AppInfo.Version, "깃허브에 새 버전이 있으면 받아서 바꾸고 다시 켭니다.", update);
+            Row(p, "사용 설명서", "모든 기능을 자세히 설명합니다.", null, Button1("열기", delegate { app.ShowHelp(this); }));
+            return p;
         }
 
         // ── 상태 갱신 (트레이 타이머에서 호출) ──
@@ -886,124 +645,51 @@ namespace HanEngAuto
                 shownState = st;
                 shownStatus = status;
                 tMaster.Set(app.S.Enabled);
-                header.Invalidate(true);
-
-                if (app.GuardReason != null)
-                {
-                    guardDot.ForeColor = Art.Amber;
-                    lblGuard.Text = "멈춤 · 키보드 후킹 해제됨";
-                    lblGuardDetail.Text = app.GuardReason;
-                }
-                else if (!app.S.Enabled)
-                {
-                    guardDot.ForeColor = Art.Gray;
-                    lblGuard.Text = "일시 정지 중 · 키보드 후킹 해제됨";
-                    lblGuardDetail.Text = "상단 스위치를 켜면 다시 동작합니다.";
-                }
-                else
-                {
-                    guardDot.ForeColor = Green;
-                    lblGuard.Text = "감지된 게임/안티치트 없음";
-                    lblGuardDetail.Text = "게임이나 안티치트가 실행되면 자동으로 멈춥니다.";
-                }
-                guardDot.Invalidate();
+                stateCard.Invalidate();
             }
 
-            string diag = "키보드·마우스 후킹: " + (app.Engine.Active ? "켜짐" : "해제됨 (입력을 전혀 보지 않음)") +
-                          "\n커서 숨기기: " + (app.CursorFeatureRunning ? "동작 중" : (app.S.HideIdle || app.S.HideTyping ? "멈춤 (커서 원래대로)" : "꺼짐"));
-            if (lblDiag.Text != diag) lblDiag.Text = diag;
+            string title = app.GuardReason != null ? "멈춤" : !app.S.Enabled ? "일시 정지 중" : "감지된 게임 없음";
+            string text = app.GuardReason ?? (!app.S.Enabled ? "홈의 스위치를 켜면 다시 동작합니다" : "게임이나 안티치트가 실행되면 자동으로 멈춥니다");
+            // 실제 상태를 그대로 보여줌 (후킹 핸들이 있는지 직접 확인)
+            string diag = "키보드·마우스 감시 " + (app.Engine.Active ? "켜짐" : "꺼짐 (입력을 전혀 보지 않음)") +
+                          " · 커서 숨기기 " + (app.CursorFeatureRunning ? "동작 중" : app.S.HideIdle || app.S.HideTyping ? "멈춤" : "꺼짐");
+            if (title != guardTitle || text != guardText || diag != guardDiag) { guardTitle = title; guardText = text; guardDiag = diag; guardCard.Invalidate(); }
 
-            if (pages[2].Visible && lstRecent.Visible && shownRecent != app.RecentVersion)
+            if (CurrentPage == Home && (shownRecent != app.RecentVersion || shownRecentIgnore != app.IgnoreVersion))
             {
                 shownRecent = app.RecentVersion;
-                lstRecent.BeginUpdate();
-                lstRecent.Items.Clear();
-                foreach (ConvRecord r in app.Recent)
-                    lstRecent.Items.Add(r.Before + "  →  " + r.After + (r.D.Kind == ConvertKind.ToHangul ? "    영→한" : "    한→영") + (r.Undone ? " · 되돌림" : ""));
-                lstRecent.EndUpdate();
+                shownRecentIgnore = app.IgnoreVersion;
+                var ignored = new HashSet<string>(app.Ignore.List());
+                var list = new List<Entry>();
+                if (recentOpen)
+                    foreach (ConvRecord r in app.Recent)
+                        list.Add(new Entry { Text = r.Before + " → " + r.After + (r.Undone ? "  (되돌림)" : ""), Tag = r.D.Original, Note = ignored.Contains(IgnoreStore.Normalize(r.D.Original)) ? "이제 바꾸지 않습니다" : null });
+                lblRecent.Text = !recentOpen ? "숨겨져 있습니다. 창을 다시 열면 항상 숨긴 상태로 시작합니다." : "아직 바꾼 단어가 없습니다.";
+                lblRecent.Visible = list.Count == 0;
+                lstRecent.Fill(list);
             }
-            if (pages[3].Visible && shownIgnore != app.IgnoreVersion)
+            if (CurrentPage == Words && shownWords != app.IgnoreVersion)
             {
-                shownIgnore = app.IgnoreVersion;
-                ignoreKeys.Clear();
-                ignoreKeys.AddRange(app.Ignore.List());
-                lstIgnore.BeginUpdate();
-                lstIgnore.Items.Clear();
-                foreach (string key in ignoreKeys)
-                {
-                    string kept = app.Ignore.Written(key);
-                    if (kept == key) kept = GuessKept(key);   // 예전처럼 키로만 저장된 단어
-                    lstIgnore.Items.Add(kept + "\t" + (ForceStore.IsHangulTarget(kept) ? key : Hangul.FromKeys(key)));
-                }
-                lstIgnore.EndUpdate();
-
-                forceItems.Clear();
-                forceItems.AddRange(app.Force.List());
-                lstForce.BeginUpdate();
-                lstForce.Items.Clear();
-                foreach (string w in forceItems)
-                {
-                    string keys = ForceStore.Keys(w);
-                    lstForce.Items.Add((ForceStore.IsHangulTarget(w) ? keys : Hangul.FromKeys(keys)) + "\t" + w);   // 치는 모습 → 바뀐 뒤 모습
-                }
-                lstForce.EndUpdate();
+                shownWords = app.IgnoreVersion;
+                var list = new List<Entry>();
+                if (forceTab)
+                    foreach (string w in app.Force.List())
+                    {
+                        string keys = ForceStore.Keys(w);
+                        list.Add(new Entry { Text = (ForceStore.IsHangulTarget(w) ? keys : Hangul.FromKeys(keys)) + " → " + w, Tag = w });   // 치는 모습 → 바뀐 뒤 모습
+                    }
+                else
+                    foreach (string key in app.Ignore.List())
+                    {
+                        string kept = app.Ignore.Written(key);
+                        list.Add(new Entry { Text = kept == key ? GuessKept(key) : kept, Tag = key });   // 예전처럼 키로만 저장된 단어는 짐작
+                    }
+                lblWordsEmpty.Visible = list.Count == 0;
+                lstWords.Fill(list);
             }
         }
     }
 
-    /// <summary>헤더(그라데이션) 위의 반투명 버튼</summary>
-    sealed class HeaderButton : Control
-    {
-        bool hover;
-
-        public HeaderButton()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
-                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            Cursor = Cursors.Hand;
-            TabStop = true;
-        }
-
-        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty); base.OnKeyDown(e); }
-
-        /// <summary>부모의 바탕만 그리는 함수 (있으면 부모 전체 대신 이것만 그림 → 부모 글자가 비쳐 그려지는 문제 방지)</summary>
-        public Action<Graphics> BackgroundPainter;
-
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            if (Parent == null) { base.OnPaintBackground(e); return; }
-            GraphicsState st = e.Graphics.Save();
-            e.Graphics.TranslateTransform(-Left, -Top);
-            if (BackgroundPainter != null) { BackgroundPainter(e.Graphics); e.Graphics.Restore(st); return; }
-            var pe = new PaintEventArgs(e.Graphics, new Rectangle(Left, Top, Width, Height));
-            InvokePaintBackground(Parent, pe);
-            InvokePaint(Parent, pe);
-            e.Graphics.Restore(st);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Art.RoundRect(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Height / 2f))
-            {
-                using (var b = new SolidBrush(Color.FromArgb(hover ? 70 : 40, 255, 255, 255))) g.FillPath(b, path);
-                using (var p = new Pen(Color.FromArgb(90, 255, 255, 255))) g.DrawPath(p, path);
-            }
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-    }
-
-    sealed class DoubleBufferedPanel : Panel
-    {
-        public DoubleBufferedPanel()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        }
-    }
     /// <summary>
     /// 지금 창이 떠 있는 프로그램 목록 (실행 파일 이름 — 창 제목). 체크한 것을 돌려줌.
     /// 프로그램 이름은 시스템 프로세스 목록(스냅샷)에서만 읽음 — 다른 프로그램을 열지 않음 (자동 일시 정지와 같은 원칙).
@@ -1034,7 +720,12 @@ namespace HanEngAuto
             Text = "실행 중인 프로그램에서 고르기";
             // 크기는 96 DPI 기준으로 적고 맨 끝에서 화면 배율(125%·150% 등)만큼 직접 늘림 (설정 창과 같은 방식)
             AutoScaleMode = AutoScaleMode.None;
-            Font = new Font("Malgun Gothic", 9f);
+            float k = Dpi.ScaleAt(Cursor.Position);
+            Font = new Font("Malgun Gothic", 13f * k, GraphicsUnit.Pixel);
+            BackColor = Theme.Bg; ForeColor = Theme.Ink;
+            list.BackColor = Theme.Bg; list.ForeColor = Theme.Ink;
+            Theme.Bars(list);
+            Theme.Title(this);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             ShowInTaskbar = false;
@@ -1045,8 +736,8 @@ namespace HanEngAuto
             var top = new Label { Dock = DockStyle.Top, Height = 46, Text = "자동 일시 정지할 프로그램을 체크하세요.\n목록에 없으면 그 프로그램(게임)을 먼저 실행해 두고 다시 여세요." };
             // 버튼은 오른쪽부터 자동으로 줄 세움 (위치를 손으로 계산하지 않아 화면 배율이 달라도 안 어긋남)
             var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 8, 0, 0) };
-            var cancel = new Button { Text = "취소", Size = new Size(88, 30), DialogResult = DialogResult.Cancel };
-            var ok = new Button { Text = "추가", Size = new Size(88, 30), DialogResult = DialogResult.OK };
+            var cancel = new Btn("취소", Font) { Size = new Size(88, 30), Margin = new Padding(8, 0, 0, 0), DialogResult = DialogResult.Cancel };
+            var ok = new Btn("추가", Font, Look.Primary) { Size = new Size(88, 30), DialogResult = DialogResult.OK };
             bottom.Controls.Add(cancel); bottom.Controls.Add(ok);
             AcceptButton = ok; CancelButton = cancel;
             Controls.Add(list); Controls.Add(top); Controls.Add(bottom);
@@ -1058,7 +749,6 @@ namespace HanEngAuto
                 list.Items.Add(kv.Key + ".exe   —   " + kv.Value);
             }
             if (names.Count == 0) list.Items.Add("(더할 수 있는 프로그램이 없습니다)");
-            float k = Dpi.ScaleAt(Cursor.Position);
             if (k != 1f) Scale(new SizeF(k, k));
             FormClosing += delegate
             {

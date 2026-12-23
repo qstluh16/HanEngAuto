@@ -17,8 +17,8 @@ if not exist src\app.ico call :icon
 
 "%CSC%" /nologo /target:winexe /optimize+ /codepage:65001 /out:HanEngAuto.exe ^
   /win32icon:src\app.ico /win32manifest:src\app.manifest %RES% ^
-  /r:System.Windows.Forms.dll /r:System.Drawing.dll %UIA% ^
-  src\Core.cs src\Words.cs src\Guard.cs src\HotKey.cs src\App.cs src\MainForm.cs src\HelpForm.cs src\CaretFinder.cs || exit /b 1
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:Microsoft.VisualBasic.dll %UIA% ^
+  src\Core.cs src\Words.cs src\Guard.cs src\HotKey.cs src\App.cs src\Ui.cs src\MainForm.cs src\HelpForm.cs src\CaretFinder.cs src\Updater.cs || exit /b 1
 rem Rename to the Korean app name + version (Korean built from char codes)
 powershell -NoProfile -Command "$v=(Get-Item HanEngAuto.exe).VersionInfo.ProductVersion; $n=(-join [char[]](0xD55C,0xC601,0x20,0xC790,0xB3D9,0x20,0xC804,0xD658))+' v'+$v+'.exe'; Move-Item -Force HanEngAuto.exe $n; 'Built ' + $n"
 exit /b 0

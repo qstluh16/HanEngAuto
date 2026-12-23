@@ -16,16 +16,16 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("한영 자동 전환")]
 [assembly: AssemblyProduct("한영 자동 전환")]
 [assembly: AssemblyDescription("한/영 모드를 잘못 두고 친 단어를 자동으로 고쳐 주는 입력 보조 프로그램")]
-[assembly: AssemblyVersion("1.3.8.0")]
-[assembly: AssemblyFileVersion("1.3.8.0")]
-[assembly: AssemblyInformationalVersion("1.3.8")]
+[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyFileVersion("1.7.0.0")]
+[assembly: AssemblyInformationalVersion("1.7.0")]
 
 namespace HanEngAuto
 {
     static class AppInfo
     {
         public const string Name = "한영 자동 전환";
-        public const string Version = "1.3.8";
+        public const string Version = "1.7.0";
         public const string Title = Name + " v" + Version;
     }
 
@@ -34,6 +34,7 @@ namespace HanEngAuto
         [STAThread]
         static void Main(string[] args)
         {
+            Updater.AfterUpdate(args);
             bool tray = Array.Exists(args, a => a.Equals("/tray", StringComparison.OrdinalIgnoreCase));
             bool restart = Array.Exists(args, a => a.Equals("/restart", StringComparison.OrdinalIgnoreCase));
             // '관리자 권한으로 실행'이 켜져 있으면 관리자 권한으로 다시 띄우고 이 실행은 끝냄 (Windows 확인 창에서 '아니요'면 일반 권한으로 계속)
@@ -102,6 +103,15 @@ namespace HanEngAuto
         public static readonly string Settings = Path.Combine(Dir, "settings.ini");
         public static readonly string Log = Path.Combine(Dir, "log.txt");
 
+        /// <summary>다 쓴 새 파일로 바꿔 끼움 (쓰는 도중 컴퓨터가 꺼져도 설정·단어 파일이 비지 않게)</summary>
+        public static void Save(string path, string text)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, text, Encoding.UTF8);
+            try { if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path); }
+            catch (IOException) { File.WriteAllText(path, text, Encoding.UTF8); File.Delete(tmp); }   // 바꿔 끼우기를 못 하는 드라이브
+        }
+
         public static void Write(string msg)
         {
             try { File.AppendAllText(Log, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ") + msg + Environment.NewLine); }
@@ -119,7 +129,7 @@ namespace HanEngAuto
         public bool CapsHangul = true;      // Caps Lock 자동 끄기 중: 한글 상태에서 글자를 치면 바로 끄기
         public bool WinGames = true;        // 자동 일시 정지: 윈도우가 게임으로 아는 프로그램이 앞에 있으면 멈추기
         public bool TailIgnore = true;      // 끝에 붙은 숫자/기호는 빼고 판단
-        public bool Notify = false;         // 변환 알림
+        public int Notify = 0;              // 변환 알림 0: 끄기, 1~3: 모양 (Toast.Names)
         // 단축키: 기능마다 여러 개 (Ctrl/Alt/Shift 조합 가능)
         public List<HotKey> UndoKeys = HotKey.Of(HotKey.Backspace);   // 변환 직후 누르면 되돌리기
         public List<HotKey> ConvertKeys = new List<HotKey>();         // 판단 없이 지금 바로 변환
@@ -137,9 +147,9 @@ namespace HanEngAuto
         }
         public int Level = 1;               // 판단 민감도 0: 신중, 1: 보통, 2: 적극
         public bool Recheck = true;         // 앞 단어 다시 검사
-        public bool Preview = true;         // 입력 중 미리보기
+        public int Preview = 1;             // 입력 중 미리보기 0: 끄기, 1~3: 모양 (전 버전의 켬 = 1)
         public int ImeGuard = 1;            // 한국어 입력기 지키기 0: 끄기, 1: 알려 주기, 2: 자동으로 되돌리기
-        public int CaretMark = 0;           // 글자 입력 위치(캐럿) 아래 한/영 표시 0: 끄기, 1: 기본(한/A), 2: 간소화(색 점)
+        public int CaretMark = 0;           // 글자 입력 위치(캐럿) 아래 한/영 표시 0: 끄기, 나머지는 Marks 의 모양 번호
         public bool LearnUndo = false;      // 되돌린 단어 자동 예외 추가
         public int LearnCount = 3;          // 몇 번 되돌리면 영구 저장할지
         public bool HideIdle = false;       // 마우스를 멈추면 커서 숨기기
@@ -147,6 +157,7 @@ namespace HanEngAuto
         public bool HideTyping = false;     // 키보드 입력 시 커서 숨기기
         public bool KeepMode = false;       // 창/입력칸을 옮겨도 한/영 상태 유지
         public bool RunAsAdmin = false;     // 관리자 권한으로 실행 (관리자 권한 창에서도 동작)
+        public int ThemeMode = 0;           // 설정 창 색 0: 윈도우 설정 따름, 1: 밝게, 2: 어둡게
         public bool CloseToTray = true;     // 설정 창을 닫아도 트레이에서 계속 실행 (끄면 창을 닫을 때 종료)
         public readonly HashSet<string> Games = new HashSet<string>();
 
@@ -178,7 +189,7 @@ namespace HanEngAuto
                         case "fullscreenguard": FullscreenGuard = b; break;
                         case "punct": if (!b && !sawPunctKeys) PunctKeys.Clear(); break;   // v1.1 이하: 문장부호 변환 끔 → 목록 비움
                         case "tail": TailIgnore = b; break;
-                        case "notify": Notify = b; break;
+                        case "notify": Notify = Math.Max(0, Math.Min(3, n)); break;
                         case "undokey":   // v1.4 이하 설정 → 새 단축키 형식으로 옮김
                             if (!sawUndoHotkey) UndoKeys = n == 2 ? HotKey.Of(new HotKey(0x08, true, false, false)) : n == 0 ? new List<HotKey>() : HotKey.Of(HotKey.Backspace);
                             break;
@@ -194,9 +205,9 @@ namespace HanEngAuto
                         case "punctkeys": PunctKeys = HotKey.ParseList(v); break;
                         case "level": Level = Math.Max(0, Math.Min(2, n)); break;
                         case "recheck": Recheck = b; break;
-                        case "preview": Preview = b; break;
+                        case "preview": Preview = Math.Max(0, Math.Min(3, n)); break;
                         case "imeguard": ImeGuard = Math.Max(0, Math.Min(2, n)); break;
-                        case "caretmark": CaretMark = n == 3 ? 1 : Math.Max(0, Math.Min(2, n)); break;   // 3 은 없어진 맥 스타일 → 기본
+                        case "caretmark": CaretMark = n == 3 ? 1 : Array.IndexOf(Marks.Ids, n) < 0 ? 0 : n; break;   // 3 은 없어진 맥 스타일 → 1
                         case "learn": LearnUndo = b; break;
                         case "learncount": LearnCount = Math.Max(1, Math.Min(10, n)); break;
                         case "hideidle": HideIdle = b; break;
@@ -204,6 +215,7 @@ namespace HanEngAuto
                         case "hidetyping": HideTyping = b; break;
                         case "keepmode": KeepMode = b; break;
                         case "runasadmin": RunAsAdmin = b; break;
+                        case "theme": ThemeMode = Math.Max(0, Math.Min(2, n)); break;
                         case "closetotray": CloseToTray = b; break;
                         case "games":
                             Games.Clear();
@@ -230,7 +242,7 @@ namespace HanEngAuto
                 sb.Append("acguard=").Append(B(AcGuard)).Append("\r\n");
                 sb.Append("fullscreenguard=").Append(B(FullscreenGuard)).Append("\r\n");
                 sb.Append("tail=").Append(B(TailIgnore)).Append("\r\n");
-                sb.Append("notify=").Append(B(Notify)).Append("\r\n");
+                sb.Append("notify=").Append(Notify).Append("\r\n");
                 sb.Append("undokeys=").Append(HotKey.Join(UndoKeys)).Append("\r\n");
                 sb.Append("convertkeys=").Append(HotKey.Join(ConvertKeys)).Append("\r\n");
                 sb.Append("selkeys=").Append(HotKey.Join(SelKeys)).Append("\r\n");
@@ -239,7 +251,7 @@ namespace HanEngAuto
                 sb.Append("punctkeys=").Append(HotKey.Join(PunctKeys)).Append("\r\n");
                 sb.Append("level=").Append(Level).Append("\r\n");
                 sb.Append("recheck=").Append(B(Recheck)).Append("\r\n");
-                sb.Append("preview=").Append(B(Preview)).Append("\r\n");
+                sb.Append("preview=").Append(Preview).Append("\r\n");
                 sb.Append("imeguard=").Append(ImeGuard).Append("\r\n");
                 sb.Append("caretmark=").Append(CaretMark).Append("\r\n");
                 sb.Append("learn=").Append(B(LearnUndo)).Append("\r\n");
@@ -249,9 +261,10 @@ namespace HanEngAuto
                 sb.Append("hidetyping=").Append(B(HideTyping)).Append("\r\n");
                 sb.Append("keepmode=").Append(B(KeepMode)).Append("\r\n");
                 sb.Append("runasadmin=").Append(B(RunAsAdmin)).Append("\r\n");
+                sb.Append("theme=").Append(ThemeMode).Append("\r\n");
                 sb.Append("closetotray=").Append(B(CloseToTray)).Append("\r\n");
                 sb.Append("games=").Append(string.Join(";", Games)).Append("\r\n");
-                File.WriteAllText(Paths.Settings, sb.ToString(), Encoding.UTF8);
+                Paths.Save(Paths.Settings, sb.ToString());
             }
             catch (Exception ex) { Paths.Write("settings save: " + ex.Message); }
         }
@@ -330,7 +343,7 @@ namespace HanEngAuto
                 var sb = new StringBuilder();
                 sb.Append("# 자동 변환하지 않을 단어 (한 줄에 하나). 한글로 적어도 됩니다. 예: rock, 안녕\r\n");
                 foreach (string w in List()) sb.Append(Written(w)).Append("\r\n");   // 적은 모습 그대로 (읽을 때 키로 바꾸므로 동작은 같음)
-                File.WriteAllText(Paths.Ignore, sb.ToString(), Encoding.UTF8);
+                Paths.Save(Paths.Ignore, sb.ToString());
                 stamp = File.GetLastWriteTimeUtc(Paths.Ignore);
             }
             catch (Exception ex) { Paths.Write("ignore save: " + ex.Message); }
@@ -421,7 +434,7 @@ namespace HanEngAuto
             {
                 var sb = new StringBuilder("# 항상 바꿀 단어 (바뀐 뒤의 모습으로 한 줄에 하나). 예: 해  → 영문 상태 go 를 해로 / dot → 한글 상태 앳을 dot 으로\r\n");
                 foreach (string w in List()) sb.Append(w).Append("\r\n");
-                File.WriteAllText(Paths.Force, sb.ToString(), Encoding.UTF8);
+                Paths.Save(Paths.Force, sb.ToString());
                 stamp = File.GetLastWriteTimeUtc(Paths.Force);
             }
             catch (Exception ex) { Paths.Write("force save: " + ex.Message); }
@@ -434,8 +447,11 @@ namespace HanEngAuto
     {
         readonly Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-        public UndoCounter()
+        public UndoCounter() { Load(); }
+
+        public void Load()
         {
+            counts.Clear();
             try
             {
                 if (!File.Exists(Paths.UndoCounts)) return;
@@ -466,7 +482,7 @@ namespace HanEngAuto
             {
                 var sb = new StringBuilder();
                 foreach (var kv in counts) sb.Append(kv.Key).Append('\t').Append(kv.Value).Append("\r\n");
-                File.WriteAllText(Paths.UndoCounts, sb.ToString(), Encoding.UTF8);
+                Paths.Save(Paths.UndoCounts, sb.ToString());
             }
             catch { }
         }
@@ -495,21 +511,6 @@ namespace HanEngAuto
             }
         }
 
-        /// <summary>iOS 앱 아이콘 같은 둥근 사각형 (모서리가 원호가 아니라 매끈하게 이어지는 초타원, n=5)</summary>
-        public static GraphicsPath Squircle(RectangleF r)
-        {
-            var pts = new PointF[96];
-            float a = r.Width / 2, b = r.Height / 2, cx = r.X + a, cy = r.Y + b;
-            for (int i = 0; i < pts.Length; i++)
-            {
-                double t = i * 2 * Math.PI / pts.Length, c = Math.Cos(t), s = Math.Sin(t);
-                pts[i] = new PointF(cx + (float)(a * Math.Sign(c) * Math.Pow(Math.Abs(c), 0.4)), cy + (float)(b * Math.Sign(s) * Math.Pow(Math.Abs(s), 0.4)));
-            }
-            var p = new GraphicsPath();
-            p.AddPolygon(pts);
-            return p;
-        }
-
         public static GraphicsPath RoundRect(RectangleF r, float radius)
         {
             var p = new GraphicsPath();
@@ -523,7 +524,7 @@ namespace HanEngAuto
         }
 
         /// <summary>글자 외곽선을 상자 가운데에 정확히 맞춰서 채움</summary>
-        public static void FillGlyph(Graphics g, string text, string font, FontStyle style, RectangleF box, float heightRatio, Brush brush)
+        public static void FillGlyph(Graphics g, string text, string font, FontStyle style, RectangleF box, float heightRatio, Brush brush, Pen outline = null)
         {
             using (var ff = new FontFamily(font))
             using (var path = new GraphicsPath())
@@ -538,41 +539,38 @@ namespace HanEngAuto
                     m.Scale(s, s);
                     path.Transform(m);
                 }
+                if (outline != null) g.DrawPath(outline, path);
                 g.FillPath(brush, path);
             }
         }
 
+        /// <summary>키보드 키 모양 (앱 아이콘과 같은 모양). white 면 흰 키 + 회색 옆면. 글자를 놓을 윗면을 돌려줌</summary>
+        public static RectangleF Key(Graphics g, RectangleF r, Color c, bool white)
+        {
+            float h = (float)Math.Round(r.Height * 0.87f), rad = r.Width * 0.26f, e = white ? r.Width * 0.042f : 0;   // 윗면 높이는 온전한 픽셀로: 작은 아이콘에서도 옆면이 또렷하게
+            var top = new RectangleF(r.X, r.Y, r.Width, h);
+            using (var p = RoundRect(r, rad)) using (var b = new SolidBrush(white ? Color.FromArgb(120, 128, 142) : Color.FromArgb(c.R * 7 / 10, c.G * 7 / 10, c.B * 3 / 4))) g.FillPath(b, p);
+            using (var p = RoundRect(RectangleF.Inflate(top, -e, -e), rad - e)) using (var b = new SolidBrush(white ? Color.White : c)) g.FillPath(b, p);
+            return top;
+        }
+
         /// <summary>상태 아이콘 (트레이, 설정 창 상단에 사용)</summary>
-        public static void StateIcon(Graphics g, RectangleF r, AppState state, bool onDark, string hangulGlyph = "한")
+        public static void StateIcon(Graphics g, RectangleF r, AppState state)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            Color c = StateColor(state);
-            // 앱 아이콘과 같은 iOS 식 모양 (초타원 + 위가 밝은 그라데이션)
-            if (onDark)
-            {
-                // 진한 배경 위: 흰 바탕 + 색 글자
-                using (var path = Squircle(r)) g.FillPath(Brushes.White, path);
-            }
-            else
-            {
-                using (var path = Squircle(r))
-                using (var b = new LinearGradientBrush(r, ControlPaint.Light(c, 0.45f), ControlPaint.Dark(c, 0.05f), 90f))
-                    g.FillPath(b, path);
-                using (var path = Squircle(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1)))
-                using (var pen = new Pen(Color.FromArgb(60, 0, 0, 0), Math.Max(1f, r.Width / 24f)))
-                    g.DrawPath(pen, path);
-            }
+            bool en = state == AppState.English;
+            r = Key(g, r, StateColor(state), en);
 
-            using (var fg = new SolidBrush(onDark ? c : Color.White))
+            using (var fg = new SolidBrush(en ? Marks.Ink : Color.White))
             {
                 float w = r.Width, h = r.Height;
                 switch (state)
                 {
                     case AppState.Hangul:
-                        FillGlyph(g, hangulGlyph, "Malgun Gothic", FontStyle.Bold, r, 0.60f, fg); break;
+                        FillGlyph(g, "한", "Malgun Gothic", FontStyle.Bold, r, 0.68f, fg); break;
                     case AppState.English:
-                        FillGlyph(g, "A", "Segoe UI", FontStyle.Bold, r, 0.58f, fg); break;
+                        FillGlyph(g, "A", "Segoe UI", FontStyle.Bold, r, 0.62f, fg); break;
                     case AppState.Paused:
                     {
                         float bw = w * 0.16f, bh = h * 0.50f, gap = w * 0.12f, y = r.Y + (h - bh) / 2;
@@ -591,6 +589,79 @@ namespace HanEngAuto
                         using (var p1 = RoundRect(new RectangleF(r.X + w * 0.28f, r.Y + h * 0.44f, w * 0.44f, h * 0.12f), h * 0.05f)) g.FillPath(fg, p1);
                         break;
                 }
+            }
+        }
+    }
+
+    /// <summary>입력 위치 한/영 표시의 모양. 한글과 영문은 색만이 아니라 밝기나 모양도 다르게 (작은 화살표만 색으로 구분)</summary>
+    static class Marks
+    {
+        // 설정에 저장되는 번호 (화면에 보이는 순서). 1·2 는 v1.5 까지의 기본(한/A)·간소화(색 점)를 잇는 모양이고, 3 은 옛 맥 스타일이라 비워 둠
+        public static readonly int[] Ids = { 0, 1, 4, 5, 6, 2, 7 };
+        public static readonly string[] Names = { "끄기", "기본형: 키보드 키", "기본형: 말풍선", "기본형: 글자만", "간소화: 밑줄", "간소화: 점과 고리", "간소화: 작은 화살표" };
+
+        static readonly Color Gray = Color.FromArgb(120, 128, 142), Dark = Color.FromArgb(75, 85, 102);
+        public static readonly Color Ink = Color.FromArgb(21, 24, 30);
+
+        /// <summary>96dpi 기준 크기. 한글·영문이 같은 크기라 바뀔 때 창이 움직이지 않음</summary>
+        public static SizeF Box(int id)
+        {
+            switch (id)
+            {
+                case 1: return new SizeF(19, 19);
+                case 4: return new SizeF(19, 20);
+                case 5: return new SizeF(18, 16);
+                case 6: return new SizeF(18, 5);
+                case 7: return new SizeF(13, 9);
+                default: return new SizeF(10, 10);
+            }
+        }
+
+        static void Round(Graphics g, float x, float y, float w, float h, float r, Color c)
+        {
+            using (var p = Art.RoundRect(new RectangleF(x, y, w, h), Math.Min(r, Math.Min(w, h) / 2 - 0.01f))) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+        static void Dot(Graphics g, float cx, float cy, float r, Color c) { using (var b = new SolidBrush(c)) g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2); }
+        static void Tri(Graphics g, float cx, float top, float half, float h, Color c) { using (var b = new SolidBrush(c)) g.FillPolygon(b, new[] { new PointF(cx, top), new PointF(cx - half, top + h), new PointF(cx + half, top + h) }); }
+        static void Glyph(Graphics g, bool ko, float cx, float cy, float h, Color c, Pen outline = null)
+        {
+            using (var b = new SolidBrush(c)) Art.FillGlyph(g, ko ? "한" : "A", ko ? "Malgun Gothic" : "Segoe UI", FontStyle.Bold, new RectangleF(cx - h, cy - h / 2, h * 2, h), 1f, b, outline);
+        }
+
+        /// <param name="width">그릴 칸의 폭 (픽셀). 가운데가 캐럿 자리</param>
+        public static void Paint(Graphics g, int id, bool ko, float width, float k)
+        {
+            float cx = width / 2;
+            Color main = ko ? Art.Blue : Dark;
+            switch (id)
+            {
+                case 1:   // 키보드 키: 한글은 파란 키, 영문은 흰 키
+                    RectangleF top = Art.Key(g, new RectangleF(0, 0, width, (float)Math.Round(19 * k)), Art.Blue, !ko);   // 트레이 아이콘과 같은 모양
+                    Glyph(g, ko, cx, top.Height / 2, (ko ? 10.8f : 9.8f) * k, ko ? Color.White : Ink);
+                    break;
+                case 4:   // 말풍선: 꼬리가 캐럿을 가리킴
+                    Color bub = ko ? Art.Blue : Art.Slate;
+                    Tri(g, cx, 0, 3.6f * k, 4.6f * k, bub);
+                    Round(g, 0, 3.6f * k, width, 16 * k, 8 * k, bub);
+                    Glyph(g, ko, cx, 11.6f * k, 9.4f * k, Color.White);
+                    break;
+                case 5:   // 글자만: 어떤 바탕에서도 보이게 흰 테두리
+                    using (var pen = new Pen(Color.White, 3 * k) { LineJoin = LineJoin.Round }) Glyph(g, ko, cx, 8 * k, 12 * k, main, pen);
+                    break;
+                case 6:   // 밑줄: 한글은 길고 파랑, 영문은 짧고 회색
+                    float w = ko ? width - 1.6f * k : 7 * k;
+                    Round(g, cx - w / 2 - 0.8f * k, 0, w + 1.6f * k, 5 * k, 2.5f * k, Color.White);
+                    Round(g, cx - w / 2, 0.8f * k, w, 3.4f * k, 1.7f * k, ko ? Art.Blue : Gray);
+                    break;
+                case 7:   // 작은 화살표
+                    Tri(g, cx, 0, 6.4f * k, 9 * k, Color.White);
+                    Tri(g, cx, 1.6f * k, 4.7f * k, 6.5f * k, ko ? Art.Blue : Gray);
+                    break;
+                default:   // 점과 고리: 한글은 꽉 찬 점, 영문은 빈 고리
+                    Dot(g, cx, 5 * k, width / 2, Color.White);
+                    Dot(g, cx, 5 * k, width / 2 - 0.8f * k, main);
+                    if (!ko) Dot(g, cx, 5 * k, 2.1f * k, Color.White);
+                    break;
             }
         }
     }
@@ -626,6 +697,7 @@ namespace HanEngAuto
         readonly MessageWindow msgWindow;
         readonly Control invoker = new Control();
         Toast toast, previewTip;
+        readonly UndoCounter undoCounter = new UndoCounter();
         CaretMark caretMark;
         volatile bool caretMoved;   // 지난 확인 이후 키를 치거나 클릭함 (캐럿을 접근성 정보로 다시 찾을 때)
         MainForm form;
@@ -662,7 +734,7 @@ namespace HanEngAuto
             Force = new ForceStore(Detector);
             Force.ReloadIfChanged();
             WordCheck.Warm();
-            Engine = new Engine(S, Detector, Ignore, new UndoCounter());
+            Engine = new Engine(S, Detector, Ignore, undoCounter);
 
             laterTimer.Tick += delegate
             {
@@ -688,7 +760,7 @@ namespace HanEngAuto
                 Later(delegate
                 {
                     Toasts();
-                    toast.Popup("한국어 입력기가 아니에요", "Win + Space 로 '한국어'를 고르면 자동 변환이 동작합니다", Art.Amber, 3500);
+                    Say("한국어 입력기가 아니에요", "Win + Space 로 '한국어'를 고르면 자동 변환이 동작합니다", 3500);
                 });
             };
             Engine.SelectionRequested += delegate (bool toggleIfEmpty) { Later(delegate { ConvertSelection(toggleIfEmpty); }); };
@@ -885,6 +957,7 @@ namespace HanEngAuto
         void HidePopups()
         {
             if (previewTip != null && !previewTip.IsDisposed) previewTip.HideNow();
+            if (toast != null && !toast.IsDisposed) toast.HideNow();   // 멈춘 동안에는 되돌릴 수 없음
         }
 
         // ── 입력 위치 (팝업을 바꿀 단어 바로 아래에 띄우기 위함) ──
@@ -916,25 +989,29 @@ namespace HanEngAuto
             RecentVersion++;
             ShowPreview(null);
 
-            if (!S.Notify) return;
-            string main = r.Undone ? r.After + "  →  " + r.Before : r.Before + "  →  " + r.After;
-            string sub = r.Undone ? "되돌림" + (Engine.LastLearnText != null ? " · " + Engine.LastLearnText : "") : "";
-            Color accent = !r.Undone && r.D.Kind == ConvertKind.ToHangul ? Art.Blue : Art.Slate;
+            if (S.Notify == 0) return;
+            string small = r.Undone ? "되돌림" + (Engine.LastLearnText != null ? " · " + Engine.LastLearnText : "") : r.Before;
             // 미리보기를 띄울 때 구한 위치(단어 시작) 바로 아래에 띄움
             WithAnchor(false, delegate (Rectangle? at)
             {
+                if (!running) return;   // 위치를 찾는 사이에 멈췄음
                 Toasts();
-                // X: 방금 바뀐 것을 되돌림 (되돌림 알림의 X 는 닫기만)
-                Action close = r.Undone ? (Action)null : delegate
+                Action undo = r.Undone ? (Action)null : delegate
                 {
                     if (!running || !Engine.UndoRecord(r))
                     {
                         Toasts();
-                        toast.Popup("되돌릴 수 없어요", "그 뒤로 글자를 더 쳤거나 다른 곳을 눌렀어요", Art.Amber, 2200, at);
+                        Say("되돌릴 수 없어요", "그 뒤로 글자를 더 쳤거나 다른 곳을 눌렀어요", 2200, at);
                     }
                 };
-                toast.Popup(main, sub, accent, 1600, at, close);
+                toast.Popup(S.Notify, Theme.WantDark(S.ThemeMode), r.Undone ? Pop.Undone : Pop.Done, r.Undone ? r.Before : r.After, small, 1600, at, undo);
             });
+        }
+
+        /// <summary>안내 두 줄. 쓰고 있는 모양을 따름</summary>
+        void Say(string main, string small, int ms, Rectangle? at = null)
+        {
+            toast.Popup(S.Notify > 0 ? S.Notify : S.Preview, Theme.WantDark(S.ThemeMode), Pop.Message, main, small, ms, at);
         }
 
         /// <summary>알림·미리보기 창을 (없으면) 만들고, 서로 겹치지 않게 짝지음</summary>
@@ -956,7 +1033,7 @@ namespace HanEngAuto
 
         void ShowPreview(string p)
         {
-            if (p == null || !S.Preview || !running)
+            if (p == null || S.Preview == 0 || !running)
             {
                 shownPreview = null;
                 if (previewTip != null && !previewTip.IsDisposed) previewTip.HideNow();
@@ -968,8 +1045,8 @@ namespace HanEngAuto
             {
                 if (shownPreview == null) return;   // 위치를 찾는 사이에 단어가 끝났음
                 Toasts();
-                previewTip.Popup("→ " + shownPreview, "", Color.FromArgb(99, 102, 241), 0, at,
-                    delegate { if (running) Engine.SkipWord(); },      // X: 이 단어는 안 바꿈
+                previewTip.Popup(S.Preview, Theme.WantDark(S.ThemeMode), Pop.Preview, shownPreview, S.TriggerKeys.Count > 0 ? S.TriggerKeys[0].ToString() : null, 0, at,
+                    delegate { if (running) Engine.SkipWord(); },      // ×: 이 단어는 안 바꿈
                     delegate { if (running) Engine.ConvertNow(); });   // 본문: 지금 바로 바꿈
             });
         }
@@ -1020,7 +1097,7 @@ namespace HanEngAuto
                         return;
                     }
                     Toasts();
-                    toast.Popup("선택한 글이 없어요", "글을 드래그로 선택한 뒤 단축키를 누르세요", Art.Amber, 2200);
+                    Say("선택한 글이 없어요", "글을 드래그로 선택한 뒤 단축키를 누르세요", 2200);
                     return;
                 }
 
@@ -1031,6 +1108,7 @@ namespace HanEngAuto
                 try { Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, converted), true, 5, 40); }
                 catch (Exception ex) { Paths.Write("clipboard: " + ex.Message); if (savedOk) RestoreClipboard(saved); return; }
 
+                uint ours = Native.GetClipboardSequenceNumber();
                 var paste = new Input();
                 List<int> held2 = Engine.ReleaseModifiers(paste);
                 paste.Down(0xA2); paste.Key(0x56); paste.Up(0xA2);   // Ctrl+V
@@ -1043,18 +1121,16 @@ namespace HanEngAuto
                 {
                     // 붙여넣기가 끝날 시간을 준 뒤 원래 클립보드로 되돌림
                     var t = new System.Windows.Forms.Timer { Interval = 600 };
-                    t.Tick += delegate { t.Stop(); t.Dispose(); RestoreClipboard(saved); };
+                    t.Tick += delegate { t.Stop(); t.Dispose(); if (Native.GetClipboardSequenceNumber() == ours) RestoreClipboard(saved); };   // 그 사이 사용자가 새로 복사했으면 그대로 둠
                     t.Start();
                 }
 
-                if (S.Notify)
+                if (S.Notify > 0)
                 {
-                    string main = Shorten(text) + "  →  " + Shorten(converted);
-                    Color accent = toHangul ? Art.Blue : Art.Slate;
                     WithAnchor(true, delegate (Rectangle? at)
                     {
                         Toasts();
-                        toast.Popup(main, "", accent, 1800, at);
+                        toast.Popup(S.Notify, Theme.WantDark(S.ThemeMode), Pop.Done, Shorten(converted), Shorten(text), 1800, at);
                     });
                 }
             }
@@ -1112,17 +1188,21 @@ namespace HanEngAuto
             using (var dlg = new SaveFileDialog { Filter = "설정 백업 파일 (*.txt)|*.txt", FileName = "한영자동전환_설정_" + DateTime.Now.ToString("yyyyMMdd") + ".txt" })
             {
                 if (dlg.ShowDialog(owner) != DialogResult.OK) return;
-                var sb = new StringBuilder();
-                sb.Append("# ").Append(AppInfo.Title).Append(" 설정 백업 ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm")).Append("\r\n");
-                foreach (string[] f in BackupFiles)
+                try
                 {
-                    sb.Append('[').Append(f[0]).Append("]\r\n");
-                    if (File.Exists(f[1]))
-                        foreach (string line in File.ReadAllLines(f[1], Encoding.UTF8))
-                            if (!line.StartsWith("[")) sb.Append(line).Append("\r\n");
+                    var sb = new StringBuilder();
+                    sb.Append("# ").Append(AppInfo.Title).Append(" 설정 백업 ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm")).Append("\r\n");
+                    foreach (string[] f in BackupFiles)
+                    {
+                        sb.Append('[').Append(f[0]).Append("]\r\n");
+                        if (File.Exists(f[1]))
+                            foreach (string line in File.ReadAllLines(f[1], Encoding.UTF8))
+                                if (!line.StartsWith("[")) sb.Append(line).Append("\r\n");
+                    }
+                    File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
+                    MessageBox.Show(owner, "설정, 단어 목록, 단축키를 저장했습니다.\n" + dlg.FileName, "설정 백업", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
-                MessageBox.Show(owner, "설정, 단어 목록, 단축키를 저장했습니다.\n" + dlg.FileName, "설정 백업", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                catch (Exception ex) { MessageBox.Show(owner, "저장하지 못했습니다.\n" + ex.Message, "설정 백업", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 
@@ -1131,34 +1211,41 @@ namespace HanEngAuto
             using (var dlg = new OpenFileDialog { Filter = "설정 백업 파일 (*.txt)|*.txt|모든 파일 (*.*)|*.*" })
             {
                 if (dlg.ShowDialog(owner) != DialogResult.OK) return;
-                var sections = new Dictionary<string, StringBuilder>();
-                StringBuilder cur = null;
-                foreach (string line in File.ReadAllLines(dlg.FileName, Encoding.UTF8))
+                try
                 {
-                    if (line.StartsWith("[") && line.EndsWith("]")) { cur = new StringBuilder(); sections[line.Substring(1, line.Length - 2)] = cur; continue; }
-                    if (cur != null) cur.Append(line).Append("\r\n");
+                    var sections = new Dictionary<string, StringBuilder>();
+                    StringBuilder cur = null;
+                    foreach (string line in File.ReadAllLines(dlg.FileName, Encoding.UTF8))
+                    {
+                        if (line.StartsWith("[") && line.EndsWith("]")) { cur = new StringBuilder(); sections[line.Substring(1, line.Length - 2)] = cur; continue; }
+                        if (cur != null) cur.Append(line).Append("\r\n");
+                    }
+                    if (!sections.ContainsKey("settings"))
+                    {
+                        MessageBox.Show(owner, "이 프로그램의 설정 백업 파일이 아닙니다.", "설정 가져오기", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    if (MessageBox.Show(owner, "지금 설정과 단어 목록을 백업 파일 내용으로 바꿉니다. 계속할까요?", "설정 가져오기",
+                            MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    foreach (string[] f in BackupFiles)
+                    {
+                        StringBuilder content;
+                        if (sections.TryGetValue(f[0], out content)) Paths.Save(f[1], content.ToString());
+                    }
+                    S.Load();
+                    Detector.Level = S.Level;
+                    Ignore.ReloadIfChanged();
+                    Force.ReloadIfChanged();
+                    undoCounter.Load();
+                    IgnoreVersion++;
+                    OnTick();
+                    MainForm old = form;
+                    form = null;   // 먼저 떼어 놓음: '창을 닫아도 계속 실행'이 꺼진 설정이면 창을 닫을 때 프로그램이 끝나 버렸음
+                    ShowWindow();
+                    if (old != null && !old.IsDisposed) old.Close();
+                    MessageBox.Show(form, "설정을 가져왔습니다.", "설정 가져오기", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
-                if (!sections.ContainsKey("settings"))
-                {
-                    MessageBox.Show(owner, "이 프로그램의 설정 백업 파일이 아닙니다.", "설정 가져오기", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-                if (MessageBox.Show(owner, "지금 설정과 단어 목록을 백업 파일 내용으로 바꿉니다. 계속할까요?", "설정 가져오기",
-                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                foreach (string[] f in BackupFiles)
-                {
-                    StringBuilder content;
-                    if (sections.TryGetValue(f[0], out content)) File.WriteAllText(f[1], content.ToString(), Encoding.UTF8);
-                }
-                S.Load();
-                Detector.Level = S.Level;
-                Ignore.ReloadIfChanged();
-                Force.ReloadIfChanged();
-                IgnoreVersion++;
-                OnTick();
-                if (form != null && !form.IsDisposed) form.Close();
-                ShowWindow();
-                MessageBox.Show(form, "설정을 가져왔습니다.", "설정 가져오기", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                catch (Exception ex) { Paths.Write("import: " + ex); MessageBox.Show(owner, "설정을 가져오지 못했습니다.\n" + ex.Message, "설정 가져오기", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             }
         }
 
@@ -1187,6 +1274,10 @@ namespace HanEngAuto
             else form.Show();
             if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
             form.Activate();
+            Updater.Window = () => form;
+            Updater.Args = () => "";
+            Updater.Quit = ExitThread;
+            Updater.AutoCheck();
         }
 
         /// <summary>창을 배율이 다른 모니터로 옮겼을 때: 그 모니터 배율로 다시 만듦</summary>
@@ -1246,7 +1337,7 @@ namespace HanEngAuto
             using (var bmp = new Bitmap(sz.Width, sz.Height))
             {
                 using (var g = Graphics.FromImage(bmp))
-                    Art.StateIcon(g, new RectangleF(0, 0, sz.Width, sz.Height), st, false);
+                    Art.StateIcon(g, new RectangleF(0, 0, sz.Width, sz.Height), st);
                 IntPtr h = bmp.GetHicon();
                 Icon old = tray.Icon;
                 tray.Icon = Icon.FromHandle(h);
@@ -1281,12 +1372,13 @@ namespace HanEngAuto
         static string StartupCommand()
         {
             string exe = Application.ExecutablePath;
-            string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HanEngAuto");
+            string home = Updater.Home;
             string stable = Path.Combine(home, "HanEngAuto.exe");
             try
             {
                 if (!string.Equals(Path.GetFullPath(exe), Path.GetFullPath(stable), StringComparison.OrdinalIgnoreCase))
                 {
+                    Updater.SaveSource(exe);
                     Directory.CreateDirectory(home);
                     var src = new FileInfo(exe);
                     var cur = new FileInfo(stable);
@@ -1558,13 +1650,13 @@ namespace HanEngAuto
             get
             {
                 CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x08000000 /*NOACTIVATE*/ | 0x80 /*TOOLWINDOW*/ | 0x8 /*TOPMOST*/;
+                cp.ExStyle |= 0x08000000 /*NOACTIVATE*/ | 0x80 /*TOOLWINDOW*/ | 0x8 /*TOPMOST*/ | 0x80000 /*LAYERED: 모서리와 그림자가 반투명*/;
                 if (ClickThrough) cp.ExStyle |= 0x20 /*TRANSPARENT: 클릭이 아래 창으로 통과*/;
                 return cp;
             }
         }
 
-        /// <summary>true 면 마우스 클릭이 팝업을 통과해 아래 창으로 감 (한/영 표시). 알림·미리보기는 X 버튼을 눌러야 해서 false</summary>
+        /// <summary>true 면 마우스 클릭이 팝업을 통과해 아래 창으로 감 (한/영 표시). 알림·미리보기는 버튼을 눌러야 해서 false</summary>
         protected virtual bool ClickThrough { get { return true; } }
 
         protected override void WndProc(ref Message m)
@@ -1573,7 +1665,21 @@ namespace HanEngAuto
             base.WndProc(ref m);
         }
 
-        protected void ShowNoActivate() { ShowNoActivate(Location); }
+        /// <summary>반투명한 그림을 at 자리에 그대로 올림 (at: 실제 픽셀)</summary>
+        protected void Layer(Bitmap bmp, Point at)
+        {
+            IntPtr screen = Native.GetDC(IntPtr.Zero), mem = Native.CreateCompatibleDC(screen), hbmp = bmp.GetHbitmap(Color.FromArgb(0));
+            IntPtr old = Native.SelectObject(mem, hbmp);
+            try
+            {
+                var size = new Native.SIZE { cx = bmp.Width, cy = bmp.Height };
+                var src = new Native.POINT();
+                var dst = new Native.POINT { X = at.X, Y = at.Y };
+                var blend = new Native.BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
+                Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, 2 /*ULW_ALPHA*/);
+            }
+            finally { Native.SelectObject(mem, old); Native.DeleteObject(hbmp); Native.DeleteDC(mem); Native.ReleaseDC(IntPtr.Zero, screen); }
+        }
 
         /// <summary>at 위치에 띄움. 창을 직접 옮기는 경우(한/영 표시) WinForms 가 기억한 Location 은 옛 값일 수 있어서 위치를 직접 받음</summary>
         protected void ShowNoActivate(Point at)
@@ -1592,26 +1698,35 @@ namespace HanEngAuto
         }
     }
 
+    enum Pop { Preview, Done, Undone, Message }
+
     /// <summary>
-    /// 변환 알림 / 입력 중 미리보기. 오른쪽 위 X 버튼(onClose), 본문 클릭(onBody) 을 받음.
+    /// 변환 알림 / 입력 중 미리보기. 모양 1: 키 카드, 2: 작은 알약, 3: 말풍선. 아이콘 버튼(onIcon: 미리보기는 ×, 알림은 되돌리기 화살표), 본문 클릭(onBody) 을 받음.
     /// 클릭해도 입력 중인 창의 포커스는 그대로 (WS_EX_NOACTIVATE + MA_NOACTIVATE).
     /// Avoid: 같이 떠 있을 수 있는 다른 팝업 — 겹치면 그 아래(모자라면 위)로 비켜서 띄움.
     /// </summary>
     sealed class Toast : PopupForm
     {
+        public static readonly string[] Names = { "끄기", "키 카드", "작은 알약", "말풍선" };
+
+        /// <summary>가로로 놓이는 조각 하나. Small 이 있으면 두 줄</summary>
+        sealed class Part { public char Kind = 't'; public string Text, Small; public bool Bold, SmallBelow; public Color Ink, SmallInk; public float W; }   // t 글자, k 키, l 세로줄, x ×, u 되돌리기
+
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-        Font fMain, fSub;
-        string main = "", sub = "";
-        Color accent;
-        Size regionSize;
+        readonly List<Part> parts = new List<Part>();
+        Font fMain, fBold, fSmall;
+        Color fill, line, soft;
         float k = 0f;   // 지금 띄운 모니터의 배율 (모니터마다 다를 수 있음)
-        Action onClose, onBody;
+        int style, tail, tailX;   // tail: 말풍선 꼬리 높이
+        bool tailDown, hoverIcon, hovering;
+        Rectangle body;           // 창 안에서 그림자를 뺀 부분 (꼬리 포함)
+        RectangleF icon;          // 아이콘 버튼이 눌리는 자리
+        Action onIcon, onBody;
         int hideMs;     // 0 이면 계속 보임
-        bool hoverX, hovering;
 
         /// <summary>겹치지 않게 비켜 줄 다른 팝업</summary>
         public Toast Avoid;
-        /// <summary>마지막으로 띄운 자리 (실제 픽셀 좌표)</summary>
+        /// <summary>마지막으로 띄운 자리 (실제 픽셀 좌표, 그림자 제외)</summary>
         public Rectangle Placed { get; private set; }
 
         protected override bool ClickThrough { get { return false; } }
@@ -1621,70 +1736,126 @@ namespace HanEngAuto
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(17, 24, 39);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
             timer.Tick += delegate { timer.Stop(); HideNow(); };
         }
 
         /// <summary>모니터 배율에 맞춰 글꼴을 픽셀 단위로 다시 만듦</summary>
-        void UseScale(float scale)
+        void UseScale(float scale, float size)
         {
-            if (Math.Abs(scale - k) < 0.01f && fMain != null) return;
+            if (Math.Abs(scale - k) < 0.01f && fMain != null && fMain.Size == size * scale) return;
             k = scale;
-            if (fMain != null) { fMain.Dispose(); fSub.Dispose(); }
-            fMain = new Font("Malgun Gothic", 14f * k, FontStyle.Bold, GraphicsUnit.Pixel);   // 10.5pt
-            fSub = new Font("Malgun Gothic", 11f * k, GraphicsUnit.Pixel);                     // 8.25pt
-            regionSize = Size.Empty;
+            DropFonts();
+            fMain = new Font("Malgun Gothic", size * k, GraphicsUnit.Pixel);
+            fBold = new Font("Malgun Gothic", size * k, FontStyle.Bold, GraphicsUnit.Pixel);
+            fSmall = new Font("Malgun Gothic", 11f * k, GraphicsUnit.Pixel);
         }
 
-        int XSize { get { return (int)(20 * k); } }
-        Rectangle XRect { get { int s = XSize, m = (int)(4 * k); return new Rectangle(Width - s - m, sub == "" ? (Height - s) / 2 : m, s, s); } }
+        void DropFonts() { if (fMain != null) { fMain.Dispose(); fBold.Dispose(); fSmall.Dispose(); fMain = null; } }
+        protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); DropFonts(); } base.Dispose(disposing); }
 
+        static Color C(int rgb) { return Color.FromArgb(unchecked((int)0xFF000000) | rgb); }
+
+        /// <summary>모양과 종류에 맞는 조각들</summary>
+        void Build(Pop kind, bool dark, string main, string small, bool button)
+        {
+            Color ink = C(dark ? 0xF3F5F8 : 0x15181E), muted = C(dark ? 0xA5ADBB : 0x5F6978), accent = C(dark ? 0x8DB4FF : 0x2563EB);
+            fill = C(dark ? 0x2B2E36 : 0xFFFFFF); line = C(dark ? 0x474C58 : 0xD3D9E3); soft = C(dark ? 0x3A3E49 : 0xF2F4F8);
+            Color iconInk = muted;
+            parts.Clear();
+            if (kind == Pop.Message)
+                parts.Add(new Part { Text = main, Bold = true, Ink = ink, Small = small, SmallInk = muted, SmallBelow = true });
+            else if (style == 1)
+            {
+                if (kind == Pop.Done && small != null) { parts.Add(new Part { Text = small, Ink = muted }); parts.Add(new Part { Text = "→", Bold = true, Ink = accent }); }
+                if (kind == Pop.Undone) parts.Add(new Part { Text = small, Ink = muted });
+                parts.Add(new Part { Text = main, Bold = true, Ink = ink });
+                if (kind == Pop.Preview && small != null) parts.Add(new Part { Kind = 'k', Text = small, Ink = ink });
+                if (button) parts.Add(new Part { Kind = 'l' });
+                if (kind == Pop.Done) iconInk = accent;
+            }
+            else
+            {
+                bool full = kind == Pop.Done || (style == 2 && kind == Pop.Undone);   // 색으로 꽉 채움
+                if (full) { fill = line = C(kind == Pop.Done ? 0x2563EB : 0x5B6677); soft = C(kind == Pop.Done ? 0x4B80F0 : 0x76808F); ink = iconInk = Color.White; muted = C(0xE6EDFF); }
+                else if (style == 2) { line = ink = accent; }
+                var p = new Part { Text = main, Bold = true, Ink = ink };
+                if (style == 3) { p.Small = small; p.SmallInk = muted; }
+                parts.Add(p);
+                int learn = style == 2 && kind == Pop.Undone && small != null ? small.IndexOf(" · ") : -1;
+                if (learn >= 0) parts.Add(new Part { Text = small.Substring(learn + 3), Ink = muted });   // 알약은 '되돌림'은 빼고 학습 결과만
+            }
+            if (button) parts.Add(new Part { Kind = kind == Pop.Preview ? 'x' : 'u', Ink = iconInk });
+        }
+
+        static StringFormat Fmt() { return new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoClip }; }
+
+        /// <summary>조각 너비를 재고 몸통 크기(꼬리 제외)를 구함</summary>
+        Size Measure()
+        {
+            float w = 0, h = 0;
+            using (var bmp = new Bitmap(1, 1))
+            using (Graphics g = Graphics.FromImage(bmp))
+            using (StringFormat f = Fmt())
+                foreach (Part p in parts)
+                {
+                    if (p.Kind == 'l') p.W = 1;
+                    else if (p.Kind == 'x' || p.Kind == 'u') p.W = 16 * k;
+                    else if (p.Kind == 'k') p.W = g.MeasureString(p.Text, fSmall, PointF.Empty, f).Width + 12 * k;
+                    else
+                    {
+                        p.W = g.MeasureString(p.Text, p.Bold ? fBold : fMain, PointF.Empty, f).Width;
+                        if (p.Small != null) p.W = Math.Max(p.W, g.MeasureString(p.Small, fSmall, PointF.Empty, f).Width);
+                        h = Math.Max(h, fMain.Height + (p.Small != null ? fSmall.Height : 0));
+                    }
+                    w += (float)Math.Ceiling(p.W);
+                }
+            w += (parts.Count - 1) * Gap + PadX * 2;
+            return new Size((int)Math.Ceiling(w), (int)Math.Ceiling(h + (style == 2 ? 6 : 10) * k));
+        }
+        float Gap { get { return 7 * k; } }
+        float PadX { get { return (style == 1 ? 9 : 11) * k; } }
+
+        /// <param name="look">모양 1~3</param>
+        /// <param name="small">미리보기: 누를 키, 알림: 원래 글자, 되돌림·안내: 덧붙일 말 (없으면 null)</param>
         /// <param name="ms">보여줄 시간. 0 이면 HideNow() 할 때까지 계속</param>
         /// <param name="at">입력 위치 (null 이면 기본 캐럿 → 마우스 옆)</param>
-        /// <param name="close">X 를 눌렀을 때 할 일 (null 이면 닫기만)</param>
-        /// <param name="body">본문을 눌렀을 때 할 일 (null 이면 아무것도 안 함)</param>
-        public void Popup(string mainText, string subText, Color accentColor, int ms, Rectangle? at = null, Action close = null, Action body = null)
+        /// <param name="iconClick">× · 되돌리기를 눌렀을 때 할 일 (null 이면 버튼이 없음)</param>
+        /// <param name="bodyClick">본문을 눌렀을 때 할 일 (둘 다 null 이면 누르면 닫힘)</param>
+        public void Popup(int look, bool dark, Pop kind, string main, string small, int ms, Rectangle? at = null, Action iconClick = null, Action bodyClick = null)
         {
             using (Dpi.PerMonitor())   // 보조 모니터에서도 좌표가 어긋나지 않게 실제 픽셀 좌표로 계산
             {
-                main = mainText; sub = subText; accent = accentColor;
-                onClose = close; onBody = body;
+                style = Math.Max(1, look); onIcon = iconClick; onBody = bodyClick;
                 Rectangle anchor = Caret.Anchor(at);
-                UseScale(Dpi.ScaleAt(anchor.Location));
-                Size m1 = TextRenderer.MeasureText(main, fMain);
-                Size m2 = TextRenderer.MeasureText(sub, fSub);
-                int w = Math.Max(m1.Width, m2.Width) + (int)(30 * k) + XSize;   // 오른쪽에 X 자리
-                int h = Math.Max(m1.Height + m2.Height + (int)(14 * k), XSize + (int)(8 * k));
-                Size = new Size(w, h);
-
-                if (Size != regionSize)   // 크기가 같으면 둥근 모서리 영역을 다시 만들지 않음
-                {
-                    regionSize = Size;
-                    IntPtr rgn = Native.CreateRoundRectRgn(0, 0, w + 1, h + 1, (int)(12 * k), (int)(12 * k));
-                    Region old = Region;
-                    Region = Region.FromHrgn(rgn);
-                    Native.DeleteObject(rgn);
-                    if (old != null) old.Dispose();
-                }
-
-                Point p = Caret.Place(Size, k, anchor);
+                UseScale(Dpi.ScaleAt(anchor.Location), style == 2 && kind != Pop.Message ? 13 : 14);
+                Build(kind, dark, main, small, iconClick != null);
+                Size box = Measure();
+                tail = style == 3 ? (int)(6 * k) : 0;
+                var sz = new Size(box.Width, box.Height + tail);
+                Point p = Caret.Place(sz, k, anchor);
+                tailDown = p.Y < anchor.Top;
                 // 다른 팝업(변환 알림 ↔ 미리보기)과 겹치면 그 아래로, 아래가 모자라면 위로 비킴
-                if (Avoid != null && !Avoid.IsDisposed && Avoid.IsShowing && Avoid.Placed.IntersectsWith(new Rectangle(p, Size)))
+                if (Avoid != null && !Avoid.IsDisposed && Avoid.IsShowing && Avoid.Placed.IntersectsWith(new Rectangle(p, sz)))
                 {
+                    if (tail > 0) { tail = 0; sz = box; }   // 단어 바로 옆이 아니므로 꼬리는 없앰
                     Rectangle o = Avoid.Placed;
                     int gap = (int)(4 * k);
                     Rectangle wa = Screen.FromPoint(o.Location).WorkingArea;
-                    if (o.Bottom + gap + h <= wa.Bottom) p.Y = o.Bottom + gap;
-                    else if (o.Top - gap - h >= wa.Top) p.Y = o.Top - gap - h;
-                    else p.X = o.Right + gap <= wa.Right - w ? o.Right + gap : Math.Max(wa.Left, o.Left - gap - w);   // 위아래 다 모자라면 옆으로
+                    if (o.Bottom + gap + sz.Height <= wa.Bottom) p.Y = o.Bottom + gap;
+                    else if (o.Top - gap - sz.Height >= wa.Top) p.Y = o.Top - gap - sz.Height;
+                    else p.X = o.Right + gap <= wa.Right - sz.Width ? o.Right + gap : Math.Max(wa.Left, o.Left - gap - sz.Width);   // 위아래 다 모자라면 옆으로
                 }
-                Location = p;
-                Placed = new Rectangle(p, Size);
-                hoverX = false;
+                int edge = (int)(16 * k);
+                tailX = Math.Max(edge, Math.Min(anchor.Left + (int)(6 * k) - p.X, sz.Width - edge));
+                Placed = new Rectangle(p, sz);
+                int shade = (int)Math.Ceiling(8 * k);
+                body = new Rectangle(new Point(shade, shade), sz);
+                hoverIcon = false;
                 Cursor = onBody != null ? Cursors.Hand : Cursors.Default;
-                Invalidate();
-                ShowNoActivate(p);
+                // 그림보다 먼저: UpdateLayeredWindow 가 창 크기를 바꾸면 WinForms 가 모르고 옛 크기를 기억함
+                Bounds = new Rectangle(p.X - shade, p.Y - shade, sz.Width + shade * 2, sz.Height + shade * 2);
+                Render();
+                ShowNoActivate(Location);
                 hideMs = ms;
                 timer.Stop();
                 if (ms > 0 && !hovering) { timer.Interval = ms; timer.Start(); }
@@ -1701,61 +1872,137 @@ namespace HanEngAuto
         protected override void OnMouseEnter(EventArgs e)
         {
             hovering = true;
-            timer.Stop();   // 마우스를 올려 둔 동안은 사라지지 않음 (X 를 누를 시간)
+            timer.Stop();   // 마우스를 올려 둔 동안은 사라지지 않음 (버튼을 누를 시간)
             base.OnMouseEnter(e);
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             hovering = false;
-            if (hoverX) { hoverX = false; Invalidate(); }
+            Hover(false);
             if (hideMs > 0 && IsShowing) { timer.Interval = 1200; timer.Start(); }
             base.OnMouseLeave(e);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            bool x = XRect.Contains(e.Location);
-            if (x != hoverX) { hoverX = x; Invalidate(); }
-            Cursor = x || onBody != null ? Cursors.Hand : Cursors.Default;
+            Hover(OnIcon(e.Location));
+            Cursor = hoverIcon || onBody != null ? Cursors.Hand : Cursors.Default;
             base.OnMouseMove(e);
         }
+
+        bool OnIcon(Point p) { return onIcon != null && icon.Contains(p); }
+        void Hover(bool on) { if (on != hoverIcon) { hoverIcon = on; if (IsShowing) using (Dpi.PerMonitor()) Render(); } }
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button != MouseButtons.Left) return;
-            Action a = XRect.Contains(e.Location) ? onClose : onBody;
-            if (!XRect.Contains(e.Location) && a == null) return;   // 본문 클릭에 할 일이 없으면 그대로 둠
+            if (e.Button != MouseButtons.Left || !body.Contains(e.Location)) return;
+            Action a = OnIcon(e.Location) ? onIcon : onBody;
+            if (a == null && onIcon != null) return;   // 본문 클릭에 할 일이 없으면 그대로 둠
             HideNow();
             if (a != null) a();
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        void Render()
         {
-            Graphics g = e.Graphics;
-            using (var b = new SolidBrush(accent)) g.FillRectangle(b, 0, 0, (int)(4 * k), Height);
-            int x = (int)(16 * k), y = (int)(6 * k);
-            TextRenderer.DrawText(g, main, fMain, new Point(x, y), Color.White);
-            TextRenderer.DrawText(g, sub, fSub, new Point(x + 1, y + TextRenderer.MeasureText(main, fMain).Height), Color.FromArgb(156, 163, 175));
-
-            // X 버튼 (마우스를 올리면 동그란 바탕)
-            Rectangle r = XRect;
-            var old = g.SmoothingMode;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            if (hoverX) using (var hb = new SolidBrush(Color.FromArgb(55, 65, 81))) g.FillEllipse(hb, r);
-            float c = r.Width * 0.3f;
-            using (var pen = new Pen(hoverX ? Color.White : Color.FromArgb(156, 163, 175), Math.Max(1.5f, 1.6f * k)))
+            using (var bmp = new Bitmap(body.Right + body.X, body.Bottom + body.Y, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
-                g.DrawLine(pen, r.Left + c, r.Top + c, r.Right - c, r.Bottom - c);
-                g.DrawLine(pen, r.Right - c, r.Top + c, r.Left + c, r.Bottom - c);
+                using (Graphics g = Graphics.FromImage(bmp)) Paint(g);
+                Layer(bmp, new Point(Placed.X - body.X, Placed.Y - body.Y));
             }
-            g.SmoothingMode = old;
+        }
+
+        new void Paint(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;   // 좌표 = 픽셀 경계
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;   // 투명한 바탕이라 ClearType 은 못 씀
+            var box = new RectangleF(body.X, body.Y + (tailDown ? 0 : tail), body.Width, body.Height - tail);
+            float pen = style == 2 ? Math.Max(1f, 1.5f * k) : Math.Max(1f, (float)Math.Floor(k));
+            float round = style == 2 ? Math.Min(box.Height / 2 - pen, 14 * k) : (style == 1 ? 8 : 10) * k;
+            for (int i = 6; i > 0; i--)   // 부드러운 그림자: 조금씩 작은 옅은 네모를 겹침
+            {
+                RectangleF s = box; s.Inflate(i * k, i * k); s.Offset(0, 1.5f * k);
+                using (var b = new SolidBrush(Color.FromArgb(7, 10, 20, 45))) using (var p = Art.RoundRect(s, round + i * k)) g.FillPath(b, p);
+            }
+            RectangleF inner = box; inner.Inflate(-pen / 2, -pen / 2);
+            using (var path = Outline(inner, round))
+            {
+                using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+                using (var p = new Pen(line, pen) { LineJoin = LineJoin.Round }) g.DrawPath(p, path);
+            }
+
+            float x = box.X + PadX, mid = box.Y + box.Height / 2;
+            using (StringFormat f = Fmt())
+                foreach (Part p in parts)
+                {
+                    float w = (float)Math.Ceiling(p.W);
+                    if (p.Kind == 'l') using (var b = new SolidBrush(line)) g.FillRectangle(b, (int)x, mid - 8 * k, Math.Max(1, (int)k), 16 * k);
+                    else if (p.Kind == 'k') Key(g, p, new RectangleF(x, mid - 9 * k, w, 18 * k), f);
+                    else if (p.Kind != 't')
+                    {
+                        icon = new RectangleF(x - 3 * k, box.Y, w + 3 * k + PadX, box.Height);   // 누르기 쉽게 끝까지
+                        Icon1(g, p, new RectangleF(x, mid - w / 2, w, w));
+                    }
+                    else
+                    {
+                        float y = mid - (fMain.Height + (p.Small != null ? fSmall.Height : 0)) / 2f;
+                        float top = p.Small != null && !p.SmallBelow ? y + fSmall.Height : y;
+                        using (var b = new SolidBrush(p.Ink)) g.DrawString(p.Text, p.Bold ? fBold : fMain, b, x, top, f);
+                        if (p.Small != null) using (var b = new SolidBrush(p.SmallInk)) g.DrawString(p.Small, fSmall, b, x, p.SmallBelow ? y + fMain.Height : y, f);
+                    }
+                    x += w + Gap;
+                }
+        }
+
+        /// <summary>둥근 네모, 말풍선이면 꼬리까지 한 줄로 이은 테두리</summary>
+        GraphicsPath Outline(RectangleF r, float round)
+        {
+            if (tail == 0) return Art.RoundRect(r, round);
+            var p = new GraphicsPath();
+            float d = round * 2, t = body.X + tailX, half = tail;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            if (!tailDown) p.AddLines(new[] { new PointF(t - half, r.Y), new PointF(t, r.Y - tail + 1), new PointF(t + half, r.Y) });
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            if (tailDown) p.AddLines(new[] { new PointF(t + half, r.Bottom), new PointF(t, r.Bottom + tail - 1), new PointF(t - half, r.Bottom) });
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        void Key(Graphics g, Part p, RectangleF r, StringFormat f)
+        {
+            float low = 2 * k;   // 키 아래쪽 두께
+            using (var a = Art.RoundRect(r, 4 * k)) using (var b = new SolidBrush(line)) g.FillPath(b, a);
+            var top = new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 1 - low);
+            using (var a = Art.RoundRect(top, 3.4f * k)) using (var b = new SolidBrush(soft)) g.FillPath(b, a);
+            using (var b = new SolidBrush(p.Ink)) g.DrawString(p.Text, fSmall, b, r.X + 6 * k, top.Y + (top.Height - fSmall.Height) / 2, f);
+        }
+
+        /// <summary>× 와 되돌리기 화살표를 선으로 그림 (글자로 쓰면 글꼴에 따라 위아래로 치우침)</summary>
+        void Icon1(Graphics g, Part p, RectangleF r)
+        {
+            if (hoverIcon) using (var b = new SolidBrush(soft)) { RectangleF h = r; h.Inflate(1.5f * k, 1.5f * k); g.FillEllipse(b, h); }
+            GraphicsState was = g.Save();
+            g.TranslateTransform(r.X, r.Y);
+            g.ScaleTransform(r.Width / 16, r.Width / 16);
+            using (var pen = new Pen(p.Ink, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                if (p.Kind == 'x') { g.DrawLine(pen, 4.2f, 4.2f, 11.8f, 11.8f); g.DrawLine(pen, 11.8f, 4.2f, 4.2f, 11.8f); }
+                else
+                {
+                    g.DrawLines(pen, new[] { new PointF(6, 3), new PointF(3, 6), new PointF(6, 9) });
+                    using (var path = new GraphicsPath()) { path.AddLine(3.4f, 6, 9.5f, 6); path.AddArc(6, 6, 7, 7, 270, 180); path.AddLine(9.5f, 13, 7, 13); g.DrawPath(pen, path); }
+                }
+            }
+            g.Restore(was);
         }
     }
 
     /// <summary>
-    /// 글자 입력 위치(캐럿) 바로 아래에 붙는 작은 한/영 표시. 기본: 한/A 아이콘, 간소화: 색 점 (한글 파랑, 영문 회색).
+    /// 글자 입력 위치(캐럿) 바로 아래에 붙는 작은 한/영 표시. 모양은 Marks 에 있음.
     /// 클릭이 통과하고 포커스를 안 가져감. 0.015초마다 캐럿을 따라감.
     /// 캐럿 위치는 기본 캐럿 → 접근성 정보(MSAA/UIA) 순으로 찾고, 못 찾는 앱에서는 숨김.
     /// </summary>
@@ -1809,12 +2056,7 @@ namespace HanEngAuto
             using (Dpi.PerMonitor()) { var m = new CaretMark(); IntPtr h = m.Handle; return m; }   // 모니터별 배율 창으로 만들어 실제 픽셀 좌표를 그대로 씀
         }
 
-        protected override CreateParams CreateParams
-        {
-            get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80000 /*WS_EX_LAYERED*/; return cp; }
-        }
-
-        /// <param name="st">0 이면 숨김, 1 기본, 2 간소화</param>
+        /// <param name="st">0 이면 숨김, 나머지는 Marks 의 모양 번호</param>
         /// <param name="typed">지난 확인 이후 키를 치거나 클릭함</param>
         /// <param name="avoid">겹치면 안 되는 다른 팝업 자리 (알림·미리보기, 실제 픽셀)</param>
         public void Update(int st, int md, Control invoker, bool typed, IList<Rectangle> avoid)
@@ -1885,7 +2127,7 @@ namespace HanEngAuto
                 if (Hits(new Rectangle(p, Size), avoid)) { HideNow(); return; }   // 위도 겹치면 잠깐 숨김
                 p.Y = Math.Max(wa.Top, p.Y);   // 좌우로는 밀지 않음: 화면 끝에서도 늘 캐럿 정중앙 (조금 잘리더라도)
                 // 줄이 바뀌거나 멀리 옮기면 화면을 가로질러 미끄러지지 않고 바로 감
-                bool far = Math.Abs(p.Y - target.Y) > Height / 2 || Math.Abs(p.X - target.X) > 160 * k;
+                bool far = Math.Abs(p.Y - target.Y) > Math.Max(Height / 2, 5 * k) || Math.Abs(p.X - target.X) > 160 * k;
                 if (!IsShowing || newField || far)   // 새로 뜰 때·칸이 바뀔 때는 바로 그 자리에, 맨 위로 다시 올림 (나중에 뜬 '항상 위' 창에 가려지지 않게)
                 {
                     anim.Stop(); cur = p; target = p;
@@ -1908,10 +2150,10 @@ namespace HanEngAuto
 
         void Draw()
         {
-            int s = (int)Math.Round((style == 1 ? 18 : 9) * scale);
+            SizeF box = Marks.Box(style);
+            int w = (int)Math.Round(box.Width * scale), h = (int)Math.Round(box.Height * scale);
             // 캐럿 폭과 짝·홀이 다르면 한 칸 넓힌 창에 반 픽셀 옮겨 그림 → 크기는 늘 같고 정확히 가운데 (전에는 1px 키워서 크기가 달라 보였음)
-            pad = ((s & 1) == 1) != oddCaret ? 1 : 0;
-            int w = s, h = s;
+            pad = ((w & 1) == 1) != oddCaret ? 1 : 0;
             Size = new Size(w + pad, h);   // 반 픽셀 옮길 때는 한 칸 넓혀서 테두리가 잘리지 않게
             using (var bmp = new Bitmap(w + pad, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
@@ -1921,31 +2163,9 @@ namespace HanEngAuto
                     g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;   // 좌표 = 픽셀 경계 → 좌우 대칭 (기본값은 반 칸 어긋나서 측정상 0.5px 오른쪽으로 보였음)
                     if (pad == 1) g.TranslateTransform(0.5f, 0);
-                    if (style == 1) Art.StateIcon(g, new RectangleF(0.5f, 0.5f, s - 1f, s - 1f), mode == 1 ? AppState.Hangul : AppState.English, false);   // 트레이·설정 창과 같은 '한' / 'A'
-                    else
-                    {
-                        // 딱딱한 흰 선 대신: 옅은 흰 테두리 위에 색 점을 얹고, 바깥쪽은 아주 옅은 그림자로 번지게 (밝은·어두운 배경 모두 자연스럽게)
-                        float pw = Math.Max(1f, scale);
-                        var outer = new RectangleF(0, 0, s, s);
-                        var rim = RectangleF.Inflate(outer, -pw * 0.35f, -pw * 0.35f);
-                        var dot = RectangleF.Inflate(outer, -pw * 1.15f, -pw * 1.15f);
-                        Color c = mode == 1 ? Art.Blue : Color.FromArgb(64, 64, 64);   // 영문: 흑백(진회색)
-                        using (var sh = new SolidBrush(Color.FromArgb(26, 0, 0, 0))) g.FillEllipse(sh, outer);
-                        using (var wb = new SolidBrush(Color.FromArgb(150, 255, 255, 255))) g.FillEllipse(wb, rim);
-                        using (var b = new SolidBrush(Color.FromArgb(240, c))) g.FillEllipse(b, dot);
-                    }
+                    Marks.Paint(g, style, mode == 1, w, scale);
                 }
-                IntPtr screen = Native.GetDC(IntPtr.Zero), mem = Native.CreateCompatibleDC(screen), hbmp = bmp.GetHbitmap(Color.FromArgb(0));
-                IntPtr old = Native.SelectObject(mem, hbmp);
-                try
-                {
-                    var size = new Native.SIZE { cx = w + pad, cy = h };
-                    var src = new Native.POINT();
-                    var dst = new Native.POINT { X = Location.X, Y = Location.Y };
-                    var blend = new Native.BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-                    Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, mem, ref src, 0, ref blend, 2 /*ULW_ALPHA*/);
-                }
-                finally { Native.SelectObject(mem, old); Native.DeleteObject(hbmp); Native.DeleteDC(mem); Native.ReleaseDC(IntPtr.Zero, screen); }
+                Layer(bmp, Location);
             }
         }
 
@@ -2146,7 +2366,7 @@ namespace HanEngAuto
         void UpdatePreview()
         {
             Composing = wordMode == 1 && buffer.Count > 0 && !composeClosed;
-            if (!S.Preview || !S.AutoConvert || dirty || skipWord || buffer.Count == 0 || wordMode < 0) { SetPreview(null); return; }
+            if (S.Preview == 0 || !S.AutoConvert || dirty || skipWord || buffer.Count == 0 || wordMode < 0) { SetPreview(null); return; }
             Decision d;
             lock (detector.Ignore) d = detector.Decide(buffer, wordMode == 1, segs);
             SetPreview(d.Kind == ConvertKind.None ? null : d.Converted + tail);
