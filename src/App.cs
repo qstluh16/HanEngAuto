@@ -16,16 +16,16 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("한영 자동 전환")]
 [assembly: AssemblyProduct("한영 자동 전환")]
 [assembly: AssemblyDescription("한/영 모드를 잘못 두고 친 단어를 자동으로 고쳐 주는 입력 보조 프로그램")]
-[assembly: AssemblyVersion("1.7.0.0")]
-[assembly: AssemblyFileVersion("1.7.0.0")]
-[assembly: AssemblyInformationalVersion("1.7.0")]
+[assembly: AssemblyVersion("1.7.1.0")]
+[assembly: AssemblyFileVersion("1.7.1.0")]
+[assembly: AssemblyInformationalVersion("1.7.1")]
 
 namespace HanEngAuto
 {
     static class AppInfo
     {
         public const string Name = "한영 자동 전환";
-        public const string Version = "1.7.0";
+        public const string Version = "1.7.1";
         public const string Title = Name + " v" + Version;
     }
 
@@ -609,7 +609,7 @@ namespace HanEngAuto
             switch (id)
             {
                 case 1: return new SizeF(19, 19);
-                case 4: return new SizeF(19, 20);
+                case 4: return new SizeF(24, 18);
                 case 5: return new SizeF(18, 16);
                 case 6: return new SizeF(18, 5);
                 case 7: return new SizeF(13, 9);
@@ -625,13 +625,71 @@ namespace HanEngAuto
         static void Tri(Graphics g, float cx, float top, float half, float h, Color c) { using (var b = new SolidBrush(c)) g.FillPolygon(b, new[] { new PointF(cx, top), new PointF(cx - half, top + h), new PointF(cx + half, top + h) }); }
         static void Glyph(Graphics g, bool ko, float cx, float cy, float h, Color c, Pen outline = null)
         {
-            using (var b = new SolidBrush(c)) Art.FillGlyph(g, ko ? "한" : "A", ko ? "Malgun Gothic" : "Segoe UI", FontStyle.Bold, new RectangleF(cx - h, cy - h / 2, h * 2, h), 1f, b, outline);
+            string text = ko ? "한" : "A", font = ko ? "Malgun Gothic" : "Segoe UI";
+            using (var b = new SolidBrush(c))
+            {
+                if (outline != null) { Art.FillGlyph(g, text, font, FontStyle.Bold, new RectangleF(cx - h, cy - h / 2, h * 2, h), 1f, b, outline); return; }
+                // 바탕이 있으면 외곽선을 채우지 않고 글자로 그림: 획이 픽셀에 맞아 작은 크기·어떤 배율에서도 또렷함
+                using (var ff = new FontFamily(font))
+                using (var path = new GraphicsPath())
+                {
+                    path.AddString(text, ff, (int)FontStyle.Bold, 100f, PointF.Empty, StringFormat.GenericTypographic);
+                    RectangleF bb = path.GetBounds();
+                    float px = (float)Math.Round(h * 100 / bb.Height), half;
+                    using (Matrix m = g.Transform) half = m.OffsetX;   // 창을 반 픽셀 옮겨 그릴 때도 글자는 온전한 픽셀에
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SystemDefault;
+                    using (var f = new Font(ff, px, FontStyle.Bold, GraphicsUnit.Pixel))
+                    {
+                        RectangleF ink = InkBox(text, f);
+                        g.DrawString(text, f, b, (float)Math.Round(cx - ink.X - ink.Width / 2 + half) - half, (float)Math.Round(cy - ink.Y - ink.Height / 2), StringFormat.GenericTypographic);
+                    }
+                }
+            }
+        }
+
+        /// <summary>실제로 찍히는 픽셀 범위 (그릴 자리 기준). 픽셀에 맞춰 다듬은 글자는 외곽선 계산과 1픽셀쯤 달라서 직접 잼</summary>
+        static RectangleF InkBox(string text, Font f)
+        {
+            int n = (int)f.Size, l = n * 3, t = n * 3, r = 0, d = 0;
+            using (var bmp = new Bitmap(n * 3, n * 3))
+            {
+                using (Graphics g = Graphics.FromImage(bmp))
+                {
+                    g.Clear(Color.Black);
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SystemDefault;
+                    g.DrawString(text, f, Brushes.White, n, n, StringFormat.GenericTypographic);
+                }
+                for (int y = 0; y < bmp.Height; y++)
+                    for (int x = 0; x < bmp.Width; x++)
+                        if (bmp.GetPixel(x, y).G > 90) { l = Math.Min(l, x); r = Math.Max(r, x + 1); t = Math.Min(t, y); d = Math.Max(d, y + 1); }
+            }
+            return RectangleF.FromLTRB(l - n, t - n, r - n, d - n);
+        }
+
+        /// <summary>납작한 알약에 꼬리를 한 줄로 이은 말풍선. 꼬리 끝은 위 가운데 (0 높이), top 은 몸통 윗끝</summary>
+        static GraphicsPath Pill(float w, float h, float top, float k)
+        {
+            var p = new GraphicsPath();
+            float cx = w / 2, d = h - top - 0.02f, tip = 0.8f * k, side = 3.3f * k, root = 5.4f * k, sy = top * 0.84f;
+            p.AddArc(0, top, d, d, 180, 90);
+            p.AddBezier(cx - root, top, cx - 4.2f * k, top, cx - 3.9f * k, top, cx - side, sy);
+            p.AddBezier(cx - tip, tip * 0.8f, cx - tip * 0.4f, 0, cx + tip * 0.4f, 0, cx + tip, tip * 0.8f);
+            p.AddBezier(cx + side, sy, cx + 3.9f * k, top, cx + 4.2f * k, top, cx + root, top);
+            p.AddArc(w - d, top, d, d, 270, 90);
+            p.AddArc(w - d, h - d, d, d, 0, 90);
+            p.AddArc(0, h - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
         }
 
         /// <param name="width">그릴 칸의 폭 (픽셀). 가운데가 캐럿 자리</param>
-        public static void Paint(Graphics g, int id, bool ko, float width, float k)
+        /// <param name="above">캐럿 위에 놓임: 꼬리와 화살표를 아래로 뒤집음</param>
+        public static void Paint(Graphics g, int id, bool ko, float width, float k, bool above = false)
         {
-            float cx = width / 2;
+            float cx = width / 2, height = (float)Math.Round(Box(id).Height * k);
+            GraphicsState was = g.Save();
+            if (above && (id == 4 || id == 7)) { g.TranslateTransform(0, height); g.ScaleTransform(1, -1); }
             Color main = ko ? Art.Blue : Dark;
             switch (id)
             {
@@ -640,10 +698,10 @@ namespace HanEngAuto
                     Glyph(g, ko, cx, top.Height / 2, (ko ? 10.8f : 9.8f) * k, ko ? Color.White : Ink);
                     break;
                 case 4:   // 말풍선: 꼬리가 캐럿을 가리킴
-                    Color bub = ko ? Art.Blue : Art.Slate;
-                    Tri(g, cx, 0, 3.6f * k, 4.6f * k, bub);
-                    Round(g, 0, 3.6f * k, width, 16 * k, 8 * k, bub);
-                    Glyph(g, ko, cx, 11.6f * k, 9.4f * k, Color.White);
+                    float bodyTop = (float)Math.Round(3.5f * k), mid = (bodyTop + height) / 2;
+                    using (var p = Pill(width, height, bodyTop, k)) using (var b = new SolidBrush(ko ? Art.Blue : Art.Slate)) g.FillPath(b, p);
+                    g.Restore(was); was = g.Save();   // 글자는 뒤집지 않음
+                    Glyph(g, ko, cx, above ? height - mid : mid, (ko ? 9.6f : 8.6f) * k, Color.White);
                     break;
                 case 5:   // 글자만: 어떤 바탕에서도 보이게 흰 테두리
                     using (var pen = new Pen(Color.White, 3 * k) { LineJoin = LineJoin.Round }) Glyph(g, ko, cx, 8 * k, 12 * k, main, pen);
@@ -663,6 +721,7 @@ namespace HanEngAuto
                     if (!ko) Dot(g, cx, 5 * k, 2.1f * k, Color.White);
                     break;
             }
+            g.Restore(was);
         }
     }
 
@@ -1739,15 +1798,18 @@ namespace HanEngAuto
             timer.Tick += delegate { timer.Stop(); HideNow(); };
         }
 
+        static float Snap(float v) { return (float)Math.Floor(v + 0.5f); }
+
         /// <summary>모니터 배율에 맞춰 글꼴을 픽셀 단위로 다시 만듦</summary>
         void UseScale(float scale, float size)
         {
-            if (Math.Abs(scale - k) < 0.01f && fMain != null && fMain.Size == size * scale) return;
+            float px = Snap(size * scale);   // 17.5px 처럼 반 픽셀 크기면 획이 두 픽셀에 걸쳐 번짐 (배율 125% 모니터에서 흐리게 보이던 원인)
+            if (Math.Abs(scale - k) < 0.01f && fMain != null && fMain.Size == px) return;
             k = scale;
             DropFonts();
-            fMain = new Font("Malgun Gothic", size * k, GraphicsUnit.Pixel);
-            fBold = new Font("Malgun Gothic", size * k, FontStyle.Bold, GraphicsUnit.Pixel);
-            fSmall = new Font("Malgun Gothic", 11f * k, GraphicsUnit.Pixel);
+            fMain = new Font("Malgun Gothic", px, GraphicsUnit.Pixel);
+            fBold = new Font("Malgun Gothic", px, FontStyle.Bold, GraphicsUnit.Pixel);
+            fSmall = new Font("Malgun Gothic", Snap(11 * k), GraphicsUnit.Pixel);
         }
 
         void DropFonts() { if (fMain != null) { fMain.Dispose(); fBold.Dispose(); fSmall.Dispose(); fMain = null; } }
@@ -1812,8 +1874,8 @@ namespace HanEngAuto
             w += (parts.Count - 1) * Gap + PadX * 2;
             return new Size((int)Math.Ceiling(w), (int)Math.Ceiling(h + (style == 2 ? 6 : 10) * k));
         }
-        float Gap { get { return 7 * k; } }
-        float PadX { get { return (style == 1 ? 9 : 11) * k; } }
+        float Gap { get { return Snap(7 * k); } }
+        float PadX { get { return Snap((style == 1 ? 9 : 11) * k); } }
 
         /// <param name="look">모양 1~3</param>
         /// <param name="small">미리보기: 누를 키, 알림: 원래 글자, 되돌림·안내: 덧붙일 말 (없으면 null)</param>
@@ -1917,9 +1979,9 @@ namespace HanEngAuto
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.Half;   // 좌표 = 픽셀 경계
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;   // 투명한 바탕이라 ClearType 은 못 씀
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SystemDefault;   // Windows 의 글자 설정(ClearType)대로. 글자는 늘 불투명한 몸통 위에만 그림
             var box = new RectangleF(body.X, body.Y + (tailDown ? 0 : tail), body.Width, body.Height - tail);
-            float pen = style == 2 ? Math.Max(1f, 1.5f * k) : Math.Max(1f, (float)Math.Floor(k));
+            float pen = style == 2 ? Math.Max(1f, Snap(1.5f * k)) : Math.Max(1f, (float)Math.Floor(k));
             float round = style == 2 ? Math.Min(box.Height / 2 - pen, 14 * k) : (style == 1 ? 8 : 10) * k;
             for (int i = 6; i > 0; i--)   // 부드러운 그림자: 조금씩 작은 옅은 네모를 겹침
             {
@@ -1938,16 +2000,16 @@ namespace HanEngAuto
                 foreach (Part p in parts)
                 {
                     float w = (float)Math.Ceiling(p.W);
-                    if (p.Kind == 'l') using (var b = new SolidBrush(line)) g.FillRectangle(b, (int)x, mid - 8 * k, Math.Max(1, (int)k), 16 * k);
-                    else if (p.Kind == 'k') Key(g, p, new RectangleF(x, mid - 9 * k, w, 18 * k), f);
+                    if (p.Kind == 'l') using (var b = new SolidBrush(line)) g.FillRectangle(b, x, Snap(mid - 8 * k), Math.Max(1, (int)k), Snap(16 * k));
+                    else if (p.Kind == 'k') Key(g, p, new RectangleF(x, Snap(mid - 9 * k), w, Snap(18 * k)), f);
                     else if (p.Kind != 't')
                     {
                         icon = new RectangleF(x - 3 * k, box.Y, w + 3 * k + PadX, box.Height);   // 누르기 쉽게 끝까지
-                        Icon1(g, p, new RectangleF(x, mid - w / 2, w, w));
+                        Icon1(g, p, new RectangleF(x, Snap(mid - w / 2), w, w));
                     }
                     else
                     {
-                        float y = mid - (fMain.Height + (p.Small != null ? fSmall.Height : 0)) / 2f;
+                        float y = Snap(mid - (fMain.Height + (p.Small != null ? fSmall.Height : 0)) / 2f);
                         float top = p.Small != null && !p.SmallBelow ? y + fSmall.Height : y;
                         using (var b = new SolidBrush(p.Ink)) g.DrawString(p.Text, p.Bold ? fBold : fMain, b, x, top, f);
                         if (p.Small != null) using (var b = new SolidBrush(p.SmallInk)) g.DrawString(p.Small, fSmall, b, x, p.SmallBelow ? y + fMain.Height : y, f);
@@ -1974,11 +2036,11 @@ namespace HanEngAuto
 
         void Key(Graphics g, Part p, RectangleF r, StringFormat f)
         {
-            float low = 2 * k;   // 키 아래쪽 두께
+            float low = Snap(2 * k);   // 키 아래쪽 두께
             using (var a = Art.RoundRect(r, 4 * k)) using (var b = new SolidBrush(line)) g.FillPath(b, a);
             var top = new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 1 - low);
             using (var a = Art.RoundRect(top, 3.4f * k)) using (var b = new SolidBrush(soft)) g.FillPath(b, a);
-            using (var b = new SolidBrush(p.Ink)) g.DrawString(p.Text, fSmall, b, r.X + 6 * k, top.Y + (top.Height - fSmall.Height) / 2, f);
+            using (var b = new SolidBrush(p.Ink)) g.DrawString(p.Text, fSmall, b, Snap(r.X + 6 * k), Snap(top.Y + (top.Height - fSmall.Height) / 2), f);
         }
 
         /// <summary>× 와 되돌리기 화살표를 선으로 그림 (글자로 쓰면 글꼴에 따라 위아래로 치우침)</summary>
@@ -2019,6 +2081,7 @@ namespace HanEngAuto
         IntPtr fieldFocus;       // field 를 물어본 창
         Rectangle? field;        // 그 창에서 포커스된 입력칸 영역 (Qt 캐럿 높이 계산용)
         bool oddCaret;           // 캐럿 폭이 홀수 픽셀 (표시 폭의 짝·홀을 맞춰야 정확히 가운데)
+        bool above;              // 캐럿 위에 놓임 (꼬리가 아래를 가리켜야 함)
         int pad;                 // 1 이면 반 픽셀 옮겨 그림 (표시와 캐럿 폭의 짝·홀이 다를 때 크기를 안 바꾸고 가운데를 맞춤)
         Rectangle? caret;        // 마지막으로 찾은 캐럿 (실제 픽셀)
         IntPtr caretFocus;
@@ -2124,6 +2187,8 @@ namespace HanEngAuto
                 int gap = (int)(3 * k);
                 var p = new Point(c.Left + (c.Width - Width) / 2, c.Bottom + gap);
                 if (p.Y + Height > wa.Bottom || Hits(new Rectangle(p, Size), avoid)) p.Y = c.Top - Height - gap;   // 화면 아래 끝이거나 알림·미리보기와 겹치면 캐럿 위로
+                bool up = p.Y < c.Top;
+                if (up != above) { above = up; Draw(); }
                 if (Hits(new Rectangle(p, Size), avoid)) { HideNow(); return; }   // 위도 겹치면 잠깐 숨김
                 p.Y = Math.Max(wa.Top, p.Y);   // 좌우로는 밀지 않음: 화면 끝에서도 늘 캐럿 정중앙 (조금 잘리더라도)
                 // 줄이 바뀌거나 멀리 옮기면 화면을 가로질러 미끄러지지 않고 바로 감
@@ -2163,7 +2228,7 @@ namespace HanEngAuto
                     g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;   // 좌표 = 픽셀 경계 → 좌우 대칭 (기본값은 반 칸 어긋나서 측정상 0.5px 오른쪽으로 보였음)
                     if (pad == 1) g.TranslateTransform(0.5f, 0);
-                    Marks.Paint(g, style, mode == 1, w, scale);
+                    Marks.Paint(g, style, mode == 1, w, scale, above);
                 }
                 Layer(bmp, Location);
             }
