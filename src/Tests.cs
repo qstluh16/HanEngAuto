@@ -62,7 +62,7 @@ namespace HanEngAuto
             Check(!Hangul.IsCommonSyllable('똠'), "똠 = 비일반");
             Check(!Hangul.IsCommonSyllable('뷁'), "뷁 = 비일반");
 
-            var d = new Detector(Words.English(), Words.Korean());
+            var d = new Detector(Words.English(), Words.Korean(), Words.SureEnglish());
             Console.WriteLine("== 영문 상태 -> 한글 ==");
             Decide(d, "dkssudgktpdy", false, ConvertKind.ToHangul, "안녕하세요");
             Decide(d, "rkatkgkqslek", false, ConvertKind.ToHangul, "감사합니다");
@@ -201,7 +201,7 @@ namespace HanEngAuto
             Check(f3 != null && f3.Converted == "dkssud" && f3.DisplayedLength == 2, "Flip [한] 안녕 -> " + (f3 == null ? "null" : f3.Converted + " del=" + f3.DisplayedLength));
 
             Console.WriteLine("== 판단 민감도 ==");
-            var lv = new Detector(Words.English(), Words.Korean());
+            var lv = new Detector(Words.English(), Words.Korean(), Words.SureEnglish());
             lv.Level = 0;
             Decide(lv, "sp", false, ConvertKind.None, null);           // 신중: 한 글자는 안 바꿈
             Decide(lv, "dkssud", false, ConvertKind.ToHangul, "안녕");
@@ -281,7 +281,7 @@ namespace HanEngAuto
             Console.WriteLine("== 영어 활용형 (girls → 햐긴 이던 문제) ==");
             foreach (int lvl in new[] { 0, 1, 2 })
             {
-                var dl = new Detector(Words.English(), Words.Korean()); dl.Level = lvl;
+                var dl = new Detector(Words.English(), Words.Korean(), Words.SureEnglish()); dl.Level = lvl;
                 foreach (string w in new[] { "girls", "Girls", "boys", "games", "played", "playing", "making", "cities", "stopped", "running", "airing", "streaming", "faster", "quickly" })
                     Decide(dl, w, false, ConvertKind.None, null);
                 Decide(dl, "dkssudgktpdy", false, ConvertKind.ToHangul, "안녕하세요");   // 한국어는 그대로 바뀜
@@ -314,6 +314,26 @@ namespace HanEngAuto
                 if (enOnly.Contains(keys)) { clash++; Console.WriteLine("  영어 단어와 겹침: " + w + " = " + keys); }
             }
             Check(clash == 0, "단어장 표기의 자판 키가 영어 단어와 겹치지 않음 (" + Words.Community(true).Count + "개)");
+
+            Console.WriteLine("== 한국어를 치는 중에는 영어로 보지 않음 (빈ㄷ → qlse 이던 문제) ==");
+            foreach (int lvl in new[] { 0, 1, 2 })
+            {
+                var dt = new Detector(Words.English(), Words.Korean(), Words.SureEnglish()); dt.Level = lvl;
+                foreach (string w in new[] { "빈ㄷ", "했ㅇ", "했ㄴ", "영ㅇ", "당ㅅ", "정ㅁ", "괜ㅊ", "약ㅇ", "행ㅇ", "여깄ㅇ" })
+                { bool u; Decide(dt, Hangul.ConvertText(w, out u), true, ConvertKind.None, null); }
+                foreach (string w in new[] { "hello", "today", "with", "soda", "alex", "stopped", "used", "week", "daddy" }) Decide(dt, w, true, ConvertKind.ToEnglish, w);
+            }
+            Check(Detector.MaybeTypingKorean(K("glad"), null) && Detector.MaybeTypingKorean(K("and"), null) && !Detector.MaybeTypingKorean(K("hello"), null), "미리보기: 힘ㅇ·뭉 은 치는 중으로 보고 숨김, hello 는 보임");
+            Check(Detector.MaybeTypingKorean(K("dksk"), new[] { 0, 3 }) == false && Detector.MaybeTypingKorean(K("dkse"), new[] { 0, 3 }), "미리보기: 확정된 조각이 있어도 판단");
+
+            Console.WriteLine("== 멀쩡한 한국어를 영어+조사로 나누지 않음 ==");
+            foreach (string w in new[] { "소문이", "소문은", "애송이", "소견이", "해준다", "쏟는", "쏟고", "흐를", "재간이", "랙", "노모", "교무", "랙이" })
+            { bool u; Decide(d, Hangul.ConvertText(w, out u), true, ConvertKind.None, null); }
+            Decide(d, "Reactsms", true, ConvertKind.ToHangul, "React는");
+            foreach (string w in new[] { "수", "넌", "가", "두", "중", "지" }) Decide(d, Hangul.ToKeys(w), false, ConvertKind.ToHangul, w);
+            int sureBad = 0;
+            foreach (string w in Words.SureEnglish()) if (!d.IsEnglishWord(w) || d.Korean.Contains(Hangul.FromKeys(w))) { sureBad++; Console.WriteLine("  확실한 영어 목록 오류: " + w); }
+            Check(sureBad == 0, "확실한 영어 목록이 영어 단어장에 있고 한국어 단어장과 안 겹침 (" + Words.SureEnglish().Length + "개)");
 
             Console.WriteLine("== 사전 단어 수 ==");
             Console.WriteLine("  영어 " + Words.English().Length + "개, 한국어 " + Words.Korean().Length + "개");

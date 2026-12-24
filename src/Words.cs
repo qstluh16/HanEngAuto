@@ -1,4 +1,4 @@
-// 단어 목록은 exe 안에 리소스로 들어 있음 (src\words_en.txt, src\words_ko.txt, src\words_community.tsv)
+// 단어 목록은 exe 안에 리소스로 들어 있음 (src\words_en.txt, src\words_ko.txt, src\words_en_sure.txt, src\words_community.tsv)
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,6 +11,8 @@ namespace HanEngAuto
     {
         public static string[] English() { var l = new List<string>(Load("words_en.txt")); l.AddRange(Community(false)); return l.ToArray(); }
         public static string[] Korean() { var l = new List<string>(Load("words_ko.txt")); l.AddRange(Community(true)); return l.ToArray(); }
+
+        public static string[] SureEnglish() { return Load("words_en_sure.txt"); }
 
         static IEnumerable<string> Lines(string name)
         {

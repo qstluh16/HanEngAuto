@@ -1,0 +1,33 @@
+# 한글로 읽으면 글자는 멀쩡하지만 말이 안 되는 영어 단어 (today = 생묘, with = 쟈소). 한글 상태에서 쳐도 영어로 바꿈 (v1.7.2)
+# words_en.txt 에 있는 단어(활용형 포함) 중, 한글로 읽은 것이 한국어 자막 표현 66만 개에 (거의) 없고 눈으로 봐도 한국어가 아닌 것만.
+# 실제 한국어와 키가 같은 단어(for = 랙, ryan = 교무)는 넣으면 안 됨 — build.bat test 가 words_ko.txt 와 겹치는지 검사함
+and with they right who when didn down sorry sir girl world today such fuck also turn worry wish fight girls city town sighs alright sick air sign clean worth
+rock spend forgot fish eight angry rich girlfriend spent field dirty turns risk fit duty form tight angel chris sight coach chair total social focus england ancient alarm slept signal
+shake russian dig theory gosh andy rush foreign alan giant suck rick firm christian susan theme clark signs goal rocks amen snake sharp sucks authority custody title flash siren charity
+angela fuel virus russia turkey forth clay downtown cock chairman angels charm slap snap chaos shark sneak elena aid ruth diane soap corn forms diana disturb socks shawn russians entry
+clan sydney torn shane vodka smash sis diary dutch turtle chan sirens visitor chap visual rusty risks claudia envy whale coal cycle ritual formal clerk gotcha element spray euros rodney
+snack ditch chang slams sigh forty worm chen signals survivor sharks corps auto torch smack rico corridor ciao chapel flavor tick shelf spark vivian disco tuck cocks ducks duel slam
+eighth whack shanghai foreman snaps doris christians thai clap fury glen snacks tidy cyrus sufficient sidney alaska shack dusty cozy slack dorm clarke charley gotham tutor foam turk absent shaken
+torment roam guru rosemary fucks shrieks corey dicks disk coral sissy gladys disney rodeo shady amendment abel cocoa virtual chaps sparks alarms tito curb rituals gospel tornado charms risen turks
+ensign slash fireman thorn clarity clarify alabama viral coco titan tighten rufus shalt doth euro rodrigo absorb tyrant chant slay clam anal cockroach rural eighty sleigh roxy titus shaman clash
+span russo anthem quantity chanel flap suspend rosy throttle suzy vito sorority titans entity dudley dharma sham shay risotto duane firemen curl snarls duffy torso furry fiend clams cleans alejandro
+dickens augustus zurich thorns rigid giddy dorian dodgy gurney sordid tidal slaps airfield firms roach forks audit flair flask slab fussy aneurysm fidel vial wham downright aisha spam clang durant
+ticks cochran flack ebay clem cisco wick sudan dormant gladiator foxy audi charisma curls townsend shawl clans claps quake emery slang sharpen titty spawn rodent wield enrico flake ditto rigor
+flaps smacks duran dismantle rustle syrian sheba width smelt fisk clancy airtight righto fitch zorro authenticity totem anti gland dials clerks autism clair tudor fuels turban alden sneaks corp clemens
+clement susana coals shriek dotty cutlery durham widen disturbs sigma quench disks vials dismal dorms tosh chem foghorn gusto cordial clasp fowl soaps alana shana spatial sprang ahab toddy airmen
+thane antisocial figment altman elemental tutu apricot gospels enema slacks clemency custodian zorn absorbs forthwith clack todo spasm amend enchantment shadowy ruffian chaney visor tush sharif tusk virgo alaskan visuals
+cheney flamenco fido wordy clacks guzman xian siam gutsy spasms corals guam shakedown vigor chasm tusks slant clavicle thru enrich shale disband django airman cutbacks cornfield tutti flay auditor sprays
+tutorial theorem christi corpsman dismay shamrock clench gyro absurdity ruffians dogma eyelash airy antsy euthanasia dispel goren toxicity endowment shaka skepticism shari rowland quay shanty roams thrifty spans shekels fiendish
+rusk shamans eben duels augur custodial auditory aback enamel shebang thrush alt fuchsia glam ditty rocha glendale sleight rickey wifi aught shawna softy alfalfa forthright ghana slabs forgo gush fortify
+ticktock snarl glacial ayala entitlement cowley firth shtick corns rhapsody syrians wotan dickey shacks throwback guttural fuchs enchant todos firmament whacks abacus wight dissident entanglement workday corfu dido dozy snafu
+torrid sleuth sickens codfish durban tucks ricks withal giro spake sicken epcot wussy doritos dhoti spry discos antigua tightens totals wisp godot wicks sudo clays whey quantify foray tormentor tutsi
+amaru sharps disparity elam downturn dixieland wiry absorbent discus alack airbrush anabel augment sufi anathema flasks rigidity ficus sharpens ritzy shenandoah dustpan slays titch gitlab xml figma auth cya wyd
+abash abridgment absorbency airsick alabaman alcmena alcoa aldan aleichem aleutian algieba altai altair amado amati amatory andaman anent angelfish anshan ansis antananarivo antisepsis antiviral antivirus apatosaurus auden augury aural auricle
+authorial ayah chadian chairmen chancy changsha chantey chapati charlady chary chasity chrism clangor clansman clansmen clausal clayey clematis clvi clxi coachwork coalfield coaxial cockfight codependency codependent codify corbel corgi corm
+cormack corneal corot corpsmen cortland corvus cosh cosign cosignatory cotangent cowhand cowman cowmen cutback cuticle cyan cyclamen dhaka diam dickensian diffident dirndl disbandment disbarment disenchant disenchantment disentanglement disfigurement dismantlement disorient
+disowns ditsy divisor divot dogmatism dormancy dovish downfield dustman dustmen dyspepsia ebro elan eland elegy elem elfish elvish elway emend emeritus encl ency entitle eyck fiduciary fieldsman fieldsmen fieldwork fightback
+firebrick fixity flab flagman flagmen flatland flatus foch fogy forehand foremen furl furor fustian fusty futurism futurity ghanaian ghent gielgud gienah gish gladiatorial glans glaxo gnarl gnash godel godthaab gordian
+gorey goshawk gussy gusty gutty quakerism quango rhesus rhetorician rial richthofen ridgy riel rifleman riflemen rightism rococo rodrick rosendo rotgut ruck rustbelt rusticity rutan rutty shandy shantytown shariah shavian shekel
+sideman sidemen siemens signatory sisal skewbald slacken slake slangy slapstick slashdot slavish snark socorro soddy softback sottish spacial spadix spay suavity sudsy sufficiency sufism surtitle tbsp thant tharp theism thoth
+throaty tideland tidemark tieback tirane tisha tishri titian tittle torridity torus townsman townsmen towpath turducken turfy turgid turgidity turps tussock tutelary tyros viand vientiane vireo vitus vivify whorish whorl whoso
+wirehair wotcha zorch zosma dhcp chkdsk

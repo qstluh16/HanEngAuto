@@ -322,7 +322,7 @@ namespace HanEngAuto
         }
 
         /// <summary>KS X 1001 에는 없지만 채팅에서 흔히 쓰는 글자 (됬 같은 흔한 맞춤법 실수 포함)</summary>
-        const string ExtraCommon = "됬됫햏뷁똠쀍꺆쨔뀨쀼잌앜핰킄낰헠쿸숰욬엌잇챱";
+        const string ExtraCommon = "됬됫햏뷁똠쀍꺆쨔뀨쀼잌앜핰킄낰헠쿸숰욬엌잇챱깄";
 
         public static bool IsCommonOrChat(char c) { return IsCommonSyllable(c) || ExtraCommon.IndexOf(c) >= 0; }
 
@@ -460,6 +460,8 @@ namespace HanEngAuto
     {
         public readonly HashSet<string> English;
         public readonly HashSet<string> Korean;
+        /// <summary>한글로 읽으면 멀쩡한 글자지만 말이 안 되는 영어 단어 (today = 생묘) → 한글 상태에서도 영어로 봄</summary>
+        public readonly HashSet<string> SureEnglish;
         public readonly HashSet<string> Ignore = new HashSet<string>(StringComparer.OrdinalIgnoreCase);         // 영구 예외
         public readonly HashSet<string> SessionIgnore = new HashSet<string>(StringComparer.OrdinalIgnoreCase);  // 이번 실행 동안만
         public readonly HashSet<string> ForceHangul = new HashSet<string>(StringComparer.OrdinalIgnoreCase);    // 영문 상태에서 치면 항상 한글로 (키 문자열)
@@ -467,8 +469,9 @@ namespace HanEngAuto
 
         const string LaughJamo = "ㅋㅎㅠㅜ";
 
-        public Detector(IEnumerable<string> englishWords, IEnumerable<string> koreanWords)
+        public Detector(IEnumerable<string> englishWords, IEnumerable<string> koreanWords, IEnumerable<string> sureEnglish)
         {
+            SureEnglish = new HashSet<string>(sureEnglish, StringComparer.OrdinalIgnoreCase);
             English = new HashSet<string>(englishWords, StringComparer.OrdinalIgnoreCase);
             Korean = new HashSet<string>(koreanWords);
         }
@@ -534,6 +537,34 @@ namespace HanEngAuto
             return true;
         }
 
+        static bool AllCommon(List<Syllable> syl)
+        {
+            foreach (var s in syl) if (!s.Complete || !Hangul.IsCommonOrChat(s.Text[0])) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// 아직 한국어를 치는 중으로 볼 수 있는지: 전부 멀쩡한 글자이거나, 마지막에 친 자음 하나만 빼면 멀쩡한 글자 (빈ㄷ → 빈도, 했ㅇ → 했어, 앿 → 약속).
+        /// </summary>
+        public static bool MaybeTypingKorean(IList<Stroke> keys, IList<int> segs)
+        {
+            if (AllCommon(Hangul.Compose(keys, segs))) return true;
+            int n = keys.Count - 1;
+            if (n < 2 || Hangul.IsVowel(Hangul.ToJamo(keys[n]))) return false;
+            var head = new List<Stroke>(n);
+            for (int i = 0; i < n; i++) head.Add(keys[i]);
+            List<int> hs = segs == null ? null : new List<int>(segs);
+            if (hs != null) hs.RemoveAll(x => x >= n);
+            return AllCommon(Hangul.Compose(head, hs));
+        }
+
+        /// <summary>대문자가 중간에만 있음 (goTd = 했ㅇ): 영어가 아니라 쌍자음을 친 것</summary>
+        static bool OddCase(string eng)
+        {
+            string low = eng.ToLowerInvariant();
+            return eng != low && eng != eng.ToUpperInvariant() && eng.Substring(1) != low.Substring(1);
+        }
+
         /// <summary>판단 민감도. 0: 신중(확실할 때만), 1: 보통, 2: 적극(애매해도 바꿈)</summary>
         public int Level = 1;
 
@@ -550,6 +581,7 @@ namespace HanEngAuto
             {
                 if (!w.EndsWith(suf, StringComparison.OrdinalIgnoreCase) || n - suf.Length < 3) continue;
                 string stem = w.Substring(0, n - suf.Length);
+                if (suf == "d" && !stem.EndsWith("e", StringComparison.OrdinalIgnoreCase)) continue;   // used 는 되고 godd(행ㅇ), didd(양ㅇ) 는 안 됨
                 if (English.Contains(stem)) return true;
                 if (suf != "s" && suf != "d" && English.Contains(stem + "e")) return true;                   // making → make, used → use
                 if (stem.EndsWith("i", StringComparison.OrdinalIgnoreCase) && English.Contains(stem.Substring(0, stem.Length - 1) + "y")) return true;   // cities, tried, happily
@@ -652,6 +684,8 @@ namespace HanEngAuto
         Decision MixedJosa(IList<Stroke> keys, bool hangulMode, string eng, string lower, string han, int shown)
         {
             if (Korean.Contains(han) || Josa.Contains(han)) return null;   // 통째로 조사인 말(으로=dm+로, 에는, 보다)은 안 나눔
+            // 첫 글자가 쌍자음이고 전부 멀쩡한 한글이면 한국어 (쏟는 → The는 이던 문제)
+            if (keys[0].Shift && "qwert".IndexOf(keys[0].Key) >= 0 && char.IsLower(eng[1]) && AllCommon(Hangul.Compose(keys))) return null;
             int max = Math.Min(keys.Count - 2, 8);   // 영어는 2글자 이상
             for (int n = 1; n <= max; n++)
             {
@@ -724,7 +758,7 @@ namespace HanEngAuto
                 // 한글 상태에서 친 글자 -> 영문으로 바꿀지
                 if (Korean.Contains(han)) return none;
                 if (IsShiftSlipTypo(keys, segs)) return none;   // 떄문, 뺴고, 썌 처럼 Shift 를 덜 뗀 한국어 오타
-                Decision mixed = MixedJosa(keys, true, eng, lower, han, syl.Count);
+                Decision mixed = IsEnglishWord(lower) ? null : MixedJosa(keys, true, eng, lower, han, syl.Count);   // week → we다 방지
                 if (mixed != null) return mixed;
                 int invalid = 0, broken = 0;
                 foreach (var s in syl)
@@ -732,8 +766,10 @@ namespace HanEngAuto
                     if (!s.Complete) broken++;
                     if (!s.Complete || !Hangul.IsCommonOrChat(s.Text[0])) invalid++;   // 됬 처럼 채팅에서 흔한 글자는 멀쩡한 한글로 봄
                 }
-                if (invalid == 0) return none;
+                if (invalid == 0 && !SureEnglish.Contains(lower)) return none;
+                bool typing = MaybeTypingKorean(keys, segs);
                 bool dict = IsEnglishWord(lower);
+                if (typing && OddCase(eng)) return none;   // 했ㅇ(goTd), 했ㄴ(goTs)
                 // ㅋㅋ, ㅇㅇ, ㅠㅠ 같은 자음/모음 놀이 보호. 사전 단어는 한글 쪽에 자음과 모음이 섞여 있으면 허용 (html=ㅗ싀, thx=솥, btw=ㅠㅅㅈ)
                 if (!HasVowel(lower) && (!dict || OnlyOneJamoKind(lower))) return none;
 
@@ -741,7 +777,7 @@ namespace HanEngAuto
                 // 단, 완성된 글자 하나뿐이면(돍, 냬, 똠) 영어보다 한글 오타일 가능성이 높아서 사전 단어일 때만
                 // 모든 글자가 완성된 한글이면(드문 글자가 섞여도) 사전 단어일 때만: 딮기 · 롤챔스 같은 신조어·줄임말을 영어로 바꾸지 않음 (딮기 → elvrl)
                 bool oneSyllable = syl.Count == 1 && syl[0].Complete;
-                bool garbage = oneSyllable || broken == 0 ? false
+                bool garbage = oneSyllable || broken == 0 || typing ? false   // 빈ㄷ, 당ㅅ 은 치는 중이거나 한글 오타
                              : Level == 1 ? keys.Count >= 4 && invalid * 2 >= syl.Count && LooksEnglish(lower)
                              : Level == 2 ? keys.Count >= 3 && invalid * 3 >= syl.Count && LooksEnglish(lower)
                              : false;

@@ -16,16 +16,16 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("한영 자동 전환")]
 [assembly: AssemblyProduct("한영 자동 전환")]
 [assembly: AssemblyDescription("한/영 모드를 잘못 두고 친 단어를 자동으로 고쳐 주는 입력 보조 프로그램")]
-[assembly: AssemblyVersion("1.7.1.0")]
-[assembly: AssemblyFileVersion("1.7.1.0")]
-[assembly: AssemblyInformationalVersion("1.7.1")]
+[assembly: AssemblyVersion("1.7.2.0")]
+[assembly: AssemblyFileVersion("1.7.2.0")]
+[assembly: AssemblyInformationalVersion("1.7.2")]
 
 namespace HanEngAuto
 {
     static class AppInfo
     {
         public const string Name = "한영 자동 전환";
-        public const string Version = "1.7.1";
+        public const string Version = "1.7.2";
         public const string Title = Name + " v" + Version;
     }
 
@@ -741,7 +741,7 @@ namespace HanEngAuto
     sealed class TrayApp : ApplicationContext
     {
         public readonly Settings S = new Settings();
-        public readonly Detector Detector = new Detector(Words.English(), Words.Korean());
+        public readonly Detector Detector = new Detector(Words.English(), Words.Korean(), Words.SureEnglish());
         public readonly IgnoreStore Ignore;
         public readonly ForceStore Force;
         public readonly Engine Engine;
@@ -2434,6 +2434,8 @@ namespace HanEngAuto
             if (S.Preview == 0 || !S.AutoConvert || dirty || skipWord || buffer.Count == 0 || wordMode < 0) { SetPreview(null); return; }
             Decision d;
             lock (detector.Ignore) d = detector.Decide(buffer, wordMode == 1, segs);
+            // 한국어를 치는 중일 수 있으면(힘ㅇ = glad, 뭉 = and) 미리 띄우지 않음. 띄어쓰기로 단어가 끝나면 그때 바뀜
+            if (d.Kind == ConvertKind.ToEnglish && !d.Forced && Detector.MaybeTypingKorean(buffer, segs)) { SetPreview(null); return; }
             SetPreview(d.Kind == ConvertKind.None ? null : d.Converted + tail);
         }
 
