@@ -16,9 +16,9 @@ namespace HanEngAuto
 
     static class Updater
     {
-        const string Repo = "qstluh16/hangul-auto";
+        const string Repo = "qstluh16/HanEngAuto";
         const string Api = "https://api.github.com/repos/" + Repo + "/releases/latest";
-        const string Files = "https://github.com/" + Repo + "/releases/download/";
+        const string Files = "https://github.com/qstluh16/";     // 저장소 이름이 바뀌어도 업데이트가 되게 계정까지만 확인
         const string Page = "https://github.com/" + Repo + "/releases/latest";
 
         /// <summary>로그인 때 실행되는 사본과 이 클래스의 메모가 있는 폴더</summary>
