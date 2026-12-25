@@ -1,4 +1,4 @@
-# 한글로 읽으면 글자는 멀쩡하지만 말이 안 되는 영어 단어 (today = 생묘, with = 쟈소). 한글 상태에서 쳐도 영어로 바꿈 (v1.7.2)
+# 한글로 읽으면 글자는 멀쩡하지만 말이 안 되는 영어 단어 (today = 생묘, with = 쟈소). 한글 상태에서 쳐도 영어로 바꿈 (v1.4.2)
 # words_en.txt 에 있는 단어(활용형 포함) 중, 한글로 읽은 것이 한국어 자막 표현 66만 개에 (거의) 없고 눈으로 봐도 한국어가 아닌 것만.
 # 실제 한국어와 키가 같은 단어(for = 랙, ryan = 교무)는 넣으면 안 됨 — build.bat test 가 words_ko.txt 와 겹치는지 검사함
 and with they right who when didn down sorry sir girl world today such fuck also turn worry wish fight girls city town sighs alright sick air sign clean worth

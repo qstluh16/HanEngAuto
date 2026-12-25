@@ -1,4 +1,4 @@
-# 자주 쓰는 영어 보강 목록 (v1.7.3): 활용형, 덜 흔한 단어, 이름. 자동으로 만든 목록이라 손으로 고칠 단어는 words_en.txt 에 넣기
+# 자주 쓰는 영어 보강 목록 (v1.4.3): 활용형, 덜 흔한 단어, 이름. 자동으로 만든 목록이라 손으로 고칠 단어는 words_en.txt 에 넣기
 # ENABLE 단어 목록과 미국 인구조사 이름 목록(둘 다 퍼블릭 도메인)에 있는 것 중, 영어 자막 사용 빈도 5만 위 안이면서
 # 같은 키의 한국어를 더 많이 쓰는 단어(works = 재간, dirk = 야가)는 뺀 것.
 don things years guys wanted coming happened talking getting looking trying called haven days saying looks friends killed wants having kids knows eyes taking times hands minutes means makes asked

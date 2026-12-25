@@ -335,7 +335,7 @@ namespace HanEngAuto
             foreach (string w in Words.SureEnglish()) if (!d.IsEnglishWord(w) || d.Korean.Contains(Hangul.FromKeys(w))) { sureBad++; Console.WriteLine("  확실한 영어 목록 오류: " + w); }
             Check(sureBad == 0, "확실한 영어 목록이 영어 단어장에 있고 한국어 단어장과 안 겹침 (" + Words.SureEnglish().Length + "개)");
 
-            Console.WriteLine("== rap snich → ㄱ메 누ㅑ초 로 남던 문제 (v1.7.3) ==");
+            Console.WriteLine("== rap snich → ㄱ메 누ㅑ초 로 남던 문제 (v1.4.3) ==");
             foreach (string w in new[] { "rap", "snich", "snitch", "british", "smith", "kotlinx", "vietnam" }) Decide(d, w, true, ConvertKind.ToEnglish, w);
             foreach (string w in new[] { "reddy", "brody", "dna", "siri", "shanti", "ann", "ron", "rap", "snich" }) Decide(d, w, false, ConvertKind.None, null);
             foreach (string w in new[] { "의", "인", "친", "님", "최", "컵" }) Decide(d, Hangul.ToKeys(w), false, ConvertKind.ToHangul, w);

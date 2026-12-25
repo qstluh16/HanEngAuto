@@ -1426,7 +1426,7 @@ namespace HanEngAuto
         /// <summary>
         /// 로그인 때 Windows 가 실행할 명령: %LOCALAPPDATA%\HanEngAuto 의 고정 사본 (사운드 밸런서와 같은 방식). 실행할 때마다 사본을 새로 고침.
         /// 예전엔 받은 exe 경로를 그대로 등록해서, 새 버전으로 바꾸며 옛 파일을 지우면 다음 로그인 때 실행이 안 됐음
-        /// (실측: 11-25~11-30 로그인마다 이미 없는 'v2.3.0.exe' 를 실행하려 함).
+        /// (실측: 11-25~11-30 로그인마다 이미 없는 '옛 버전 .exe' 를 실행하려 함).
         /// </summary>
         static string StartupCommand()
         {
@@ -1482,7 +1482,7 @@ namespace HanEngAuto
         /// <summary>
         /// 시작 프로그램 등록: 레지스트리 Run 항목 하나만 씀 (일반 트레이 프로그램과 같은 방식).
         /// 사용자가 설정 창에서 켜면 Windows 시작 앱 목록의 '사용 안 함'도 '사용'으로 되돌림 (사용자가 직접 켠 것이므로).
-        /// v1.9.8 까지는 예약 작업도 숨은 schtasks.exe 로 만들었는데, 키보드 후킹과 합쳐져서
+        /// v0.10.8 까지는 예약 작업도 숨은 schtasks.exe 로 만들었는데, 키보드 후킹과 합쳐져서
         /// Windows Defender 가 악성 행동(Behavior:Win32/Execution.A!ml)으로 보고 exe 를 삭제했음 → 쓰지 않음.
         /// </summary>
         public static void SetStartup(bool on)
