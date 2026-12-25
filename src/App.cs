@@ -16,16 +16,16 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("한영 자동 전환")]
 [assembly: AssemblyProduct("한영 자동 전환")]
 [assembly: AssemblyDescription("한/영 모드를 잘못 두고 친 단어를 자동으로 고쳐 주는 입력 보조 프로그램")]
-[assembly: AssemblyVersion("1.7.2.0")]
-[assembly: AssemblyFileVersion("1.7.2.0")]
-[assembly: AssemblyInformationalVersion("1.7.2")]
+[assembly: AssemblyVersion("1.7.3.0")]
+[assembly: AssemblyFileVersion("1.7.3.0")]
+[assembly: AssemblyInformationalVersion("1.7.3")]
 
 namespace HanEngAuto
 {
     static class AppInfo
     {
         public const string Name = "한영 자동 전환";
-        public const string Version = "1.7.2";
+        public const string Version = "1.7.3";
         public const string Title = Name + " v" + Version;
     }
 
@@ -741,7 +741,7 @@ namespace HanEngAuto
     sealed class TrayApp : ApplicationContext
     {
         public readonly Settings S = new Settings();
-        public readonly Detector Detector = new Detector(Words.English(), Words.Korean(), Words.SureEnglish());
+        public readonly Detector Detector = new Detector(Words.English(), Words.Korean(), Words.SureEnglish(), Words.MoreEnglish());
         public readonly IgnoreStore Ignore;
         public readonly ForceStore Force;
         public readonly Engine Engine;
@@ -2323,6 +2323,7 @@ namespace HanEngAuto
         DateTime capsActiveAt;
         int tapVk;                      // 지금 눌려 있는 Shift/Ctrl/Alt (다른 키 없이 떼면 "탭")
         readonly List<PrevWord> history = new List<PrevWord>();   // 띄어쓰기로 끝났지만 안 바뀐 바로 앞 단어들 (최대 MaxRecheck 개)
+        bool koreanBefore;          // history 바로 앞이 방금 한글로 바꾼 단어임 (띄어쓰기로 이어짐)
         const int MaxRecheck = 4;   // 짧은 단어가 여러 개 이어질 수 있음 (sk sms tjdnfdp tkfdk → 나 는 서울에 살아)
         bool justSpaced;                // 방금 띄어쓰기를 쳤음 ("지금 바로 변환" 으로 앞 단어를 바꿀 수 있음)
         string preview;                 // 지금 보여주는 미리보기
@@ -2416,6 +2417,7 @@ namespace HanEngAuto
             dirty = false;
             last = null;
             history.Clear();
+            koreanBefore = false;
             justSpaced = false;
             SetPreview(null);
         }
@@ -2833,7 +2835,7 @@ namespace HanEngAuto
                 bool wasTail = tail.Length > 0;
                 if (wasTail) tail.Length--;
                 else if (buffer.Count > 0) Backspace();
-                else history.Clear();   // 띄어쓰기를 지움 → 앞 단어와 이어지지 않음
+                else { history.Clear(); koreanBefore = false; }   // 띄어쓰기를 지움 → 앞 단어와 이어지지 않음
                 UpdatePreview();
                 if (wasTail) Composing = false;
                 return false;
@@ -2873,7 +2875,7 @@ namespace HanEngAuto
                         if (history.Count > MaxRecheck) history.RemoveAt(0);
                         justSpaced = true;
                     }
-                    else history.Clear();
+                    else { history.Clear(); koreanBefore = false; }
                 }
                 ClearWord();
                 tail.Length = 0;
@@ -3046,12 +3048,13 @@ namespace HanEngAuto
                 var picked = new List<KeyValuePair<PrevWord, Decision>>();
                 lock (detector.Ignore)
                 {
-                    for (int i = history.Count - 1; i >= 0; i--)
+                    int same = history.Count;
+                    while (same > 0 && history[same - 1].Mode == mode) same--;
+                    int flips = detector.ContextCount(history.GetRange(same, history.Count - same).ConvertAll(p => p.Keys), d.Kind, koreanBefore && same == 0);
+                    for (int i = history.Count - 1; i >= history.Count - flips; i--)
                     {
                         PrevWord p = history[i];
-                        if (p.Mode != mode) break;
-                        bool ok = d.Kind == ConvertKind.ToHangul ? detector.LooksKoreanInContext(p.Keys) : detector.LooksEnglishInContext(p.Keys);
-                        Decision pd = ok ? detector.Flip(p.Keys, mode == 1, p.Segs) : null;
+                        Decision pd = detector.Flip(p.Keys, mode == 1, p.Segs);
                         if (pd == null) break;
                         picked.Insert(0, new KeyValuePair<PrevWord, Decision>(p, pd));
                     }
@@ -3086,6 +3089,7 @@ namespace HanEngAuto
                 d = new Decision { Kind = d.Kind, Converted = after + d.Converted, Original = before + d.Original, DisplayedLength = d.DisplayedLength, KeyString = d.KeyString, Forced = d.Forced, Mixed = d.Mixed, SameMode = d.SameMode };
 
             history.Clear();
+            koreanBefore = d.Kind == ConvertKind.ToHangul && trig == " ";
             SetPreview(null);
             verifyTarget = d.Kind == ConvertKind.ToHangul ? 1 : 0;
             verifyAt = DateTime.Now.AddMilliseconds(300);
@@ -3153,6 +3157,7 @@ namespace HanEngAuto
             tail.Length = 0;
             dirty = false;
             history.Clear();
+            koreanBefore = false;
             justSpaced = false;
             SetPreview(null);
             verifyTarget = d.Kind == ConvertKind.ToHangul ? 1 : 0;
@@ -3166,6 +3171,7 @@ namespace HanEngAuto
         /// <param name="keepSpace">true 면 변환 뒤 띄어쓰기를 남김 (알림의 X). Backspace 로 되돌릴 땐 그 Backspace 가 띄어쓰기를 지운 셈이라 false</param>
         void Undo(bool keepSpace = false)
         {
+            koreanBefore = false;
             ConvRecord r = last;
             last = null;
 

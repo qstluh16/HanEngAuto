@@ -7,7 +7,7 @@ rem Keep this file ASCII only: cmd reads .bat files in the console code page, so
 cd /d "%~dp0"
 set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 if not exist "%CSC%" set CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe
-set RES=/resource:src\words_en.txt,words_en.txt /resource:src\words_ko.txt,words_ko.txt /resource:src\words_en_sure.txt,words_en_sure.txt /resource:src\words_community.tsv,words_community.tsv
+set RES=/resource:src\words_en.txt,words_en.txt /resource:src\words_en_more.txt,words_en_more.txt /resource:src\words_ko.txt,words_ko.txt /resource:src\words_en_sure.txt,words_en_sure.txt /resource:src\words_community.tsv,words_community.tsv
 for %%F in ("%CSC%") do set FW=%%~dpF
 set UIA=/r:Accessibility.dll /r:"%FW%WPF\UIAutomationClient.dll" /r:"%FW%WPF\UIAutomationTypes.dll" /r:"%FW%WPF\WindowsBase.dll"
 
