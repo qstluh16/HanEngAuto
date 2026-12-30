@@ -401,7 +401,7 @@ namespace HanEngAuto
             klPunct = Keys1(p, 5, "문장부호·Tab 에서도 변환", "모두 빼면 이 기능이 꺼집니다.", null, v => app.S.PunctKeys = v);
             klCancel = Keys1(p, 4, "이번 단어는 바꾸지 않기", "치는 중에 누르면 친 그대로 둡니다.", null, v => app.S.CancelKeys = v);
             klConvert = Keys1(p, 1, "지금 바로 바꾸기", "치던 단어를 판단 없이 반대로 바꿉니다.", "방금 띄어쓴 단어에도 됩니다.", v => app.S.ConvertKeys = v);
-            klSel = Keys1(p, 2, "선택한 글 바꾸기", "드래그로 선택한 글을 통째로 바꿉니다.", null, v => app.S.SelKeys = v);
+            klSel = Keys1(p, 2, "선택한 글 바꾸기", "드래그로 선택한 글을 바꿉니다. 한글과 영문이 섞여 있으면 잘못 친 부분만.", null, v => app.S.SelKeys = v);
             klUndo = Keys1(p, 0, "되돌리기", "바뀐 직후 누르면 원래대로 돌아갑니다.", null, v => app.S.UndoKeys = v);
             return p;
         }

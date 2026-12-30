@@ -1,4 +1,4 @@
-// 단어 목록은 exe 안에 리소스로 들어 있음 (src\words_en.txt, src\words_en_more.txt, src\words_ko.txt, src\words_en_sure.txt, src\words_community.tsv)
+// 단어 목록은 exe 안에 리소스로 들어 있음 (src\words_en.txt, src\words_en_more.txt, src\words_ko.txt, src\words_en_sure.txt, src\words_community.tsv, src\words_acronym.txt, src\words_noun.txt)
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -14,6 +14,10 @@ namespace HanEngAuto
 
         public static string[] MoreEnglish() { return Load("words_en_more.txt"); }
         public static string[] SureEnglish() { return Load("words_en_sure.txt"); }
+        public static string[] Acronyms() { return Load("words_acronym.txt"); }
+
+        /// <summary>exe 안의 단어 목록을 모두 넣은 판정기</summary>
+        public static Detector NewDetector() { return new Detector(English(), Korean(), SureEnglish(), MoreEnglish(), Acronyms(), Load("words_noun.txt")); }
 
         static IEnumerable<string> Lines(string name)
         {

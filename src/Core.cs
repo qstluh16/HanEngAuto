@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace HanEngAuto
 {
@@ -471,12 +472,27 @@ namespace HanEngAuto
 
         const double EnglishKeep = 6;   // 영문 상태에서 친 말을 영어로 보고 그대로 둘 점수
 
-        const double CapitalKeep = 0;   // 첫 글자가 대문자인 말(Ziri)은 더 낮은 점수로도 영어로 봄
+        const double CapitalKeep = 0;   // 한국어라면 누를 이유가 없는 Shift 가 있는 말(Ziri, GitHub)은 더 낮은 점수로도 영어로 봄
 
         const string LaughJamo = "ㅋㅎㅠㅜ";
 
-        public Detector(IEnumerable<string> englishWords, IEnumerable<string> koreanWords, IEnumerable<string> sureEnglish, IEnumerable<string> moreEnglish)
+        /// <summary>대문자로 쳤을 때만 영어로 볼 약어 (목록에 대문자로 적은 것). 소문자는 초성 채팅(CSV = ㅊㄴㅍ)이나 오타(NFL = ㅜ리)와 헷갈림</summary>
+        readonly HashSet<string> CapsAcronyms = new HashSet<string>();
+        /// <summary>약어 목록으로만 들어온 말: 뒤에 s·ed 를 붙여 보지 않음 (gsm + s = ㅎ는)</summary>
+        readonly HashSet<string> NoSuffix = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>한국어 문장에 섞어 쓰는 흔한 약어 (목록에 + 를 붙여 적은 것): cg = ㅊㅎ, tv = ㅅㅍ, gta = ㅎㅅㅁ. 뒤에 어떤 한국어가 붙어도 나눔 (sf영화, cg때문에)</summary>
+        readonly HashSet<string> Mixers = new HashSet<string>();
+        /// <summary>영어 뒤에 붙여 쓰는 한국어 낱말 (파일, 계정, 버전)</summary>
+        readonly HashSet<string> Nouns;
+
+        /// <summary>앞에 있는 창이 명령어 창(터미널)임 → cls, rm 같은 명령어는 한글(친, 그)로 안 바꿈</summary>
+        public volatile bool Terminal;
+        static readonly HashSet<string> TerminalWindows = new HashSet<string> { "ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow", "mintty", "PuTTY", "KiTTY", "VirtualConsoleClass", "Alacritty", "org.wezfurlong.wezterm" };
+        public static bool IsTerminal(string windowClass) { return TerminalWindows.Contains(windowClass); }
+
+        public Detector(IEnumerable<string> englishWords, IEnumerable<string> koreanWords, IEnumerable<string> sureEnglish, IEnumerable<string> moreEnglish, IEnumerable<string> acronyms, IEnumerable<string> nouns)
         {
+            Nouns = new HashSet<string>(nouns);
             MoreEnglish = new HashSet<string>(moreEnglish, StringComparer.OrdinalIgnoreCase);
             SureEnglish = new HashSet<string>(sureEnglish, StringComparer.OrdinalIgnoreCase);
             English = new HashSet<string>(englishWords, StringComparer.OrdinalIgnoreCase);
@@ -486,6 +502,13 @@ namespace HanEngAuto
             foreach (string w in Korean) ko.Add(Hangul.ToKeys(w));
             double[,] e = LetterFlow(English), k = LetterFlow(ko);
             for (int i = 0; i < 27; i++) for (int j = 0; j < 27; j++) flow[i, j] = e[i, j] - k[i, j];
+            // 약어는 영어 철자 통계(flow)를 흐리지 않게 그 뒤에 넣음
+            foreach (string line in acronyms)
+            {
+                string a = line.TrimStart('+');
+                if (a != line) Mixers.Add(a);
+                if (char.IsUpper(a[0])) CapsAcronyms.Add(a.ToLowerInvariant()); else { if (English.Add(a)) NoSuffix.Add(a); SureEnglish.Add(a); }
+            }
         }
 
         readonly double[,] flow = new double[27, 27];
@@ -637,6 +660,7 @@ namespace HanEngAuto
             {
                 if (!w.EndsWith(suf, StringComparison.OrdinalIgnoreCase) || n - suf.Length < 3) continue;
                 string stem = w.Substring(0, n - suf.Length);
+                if (NoSuffix.Contains(stem)) continue;
                 if (suf == "d" && !stem.EndsWith("e", StringComparison.OrdinalIgnoreCase)) continue;   // used 는 되고 godd(행ㅇ), didd(양ㅇ) 는 안 됨
                 if (English.Contains(stem)) return true;
                 if (suf != "s" && suf != "d" && English.Contains(stem + "e")) return true;                   // making → make, used → use
@@ -645,6 +669,9 @@ namespace HanEngAuto
             }
             return false;
         }
+
+        /// <summary>영문 상태로 친 말이 영어인지: 활용형으로만 영어인 말(thans, gowns)은 한국어 단어장(소문, 해준)이 먼저</summary>
+        bool TypedEnglish(string lower, string han) { return English.Contains(lower) || !Korean.Contains(han) && IsEnglishWord(lower); }
 
         bool IsValidKorean(List<Syllable> syl)
         {
@@ -684,8 +711,12 @@ namespace HanEngAuto
             if (keys.Count == 0) return false;
             foreach (var k in keys) if (k.Caps) return false;
             string lower = EnglishText(keys).ToLowerInvariant();
-            if (Ignore.Contains(lower) || SessionIgnore.Contains(lower) || ForceEnglish.Contains(lower)) return false;
+            if (EnglishShift(keys) && IsEnglishWord(lower)) return false;   // So, For, God
+            if (Ignore.Contains(lower) || SessionIgnore.Contains(lower) || ForceEnglish.Contains(lower) || Terminal && Commands.Contains(lower)) return false;
             List<Syllable> syl = Hangul.Compose(keys);
+            // ㅋㅋ ㅠㅠ ㅜㅜ ㅎㅎㅎ + 한국어 (gg 는 게임에서 영어로 많이 써서 세 번부터)
+            if (RunAtEnd(lower) == lower.Length && "zgbn".IndexOf(lower[0]) >= 0 && lower.Length >= (lower[0] == 'g' ? 3 : 2)) return true;
+            if (ChatJamo.Contains(EnglishText(keys))) return true;   // ㅇㅇ 알겠어
             foreach (var s in syl)
                 if (!s.Complete || !Hangul.IsCommonSyllable(s.Text[0])) return false;
             // 영어 단어이기도 하면(so=내, go=해) 한국어 단어 목록에 있을 때만 — 뒤 단어가 한글이니 한국어일 가능성이 더 높음
@@ -700,13 +731,13 @@ namespace HanEngAuto
             foreach (var k in keys) if (k.Caps) return false;
             string lower = EnglishText(keys).ToLowerInvariant();
             if (Ignore.Contains(lower) || SessionIgnore.Contains(lower) || ForceHangul.Contains(lower)) return false;
+            if (keys.Count == 1) return (keys[0].Shift ? "zgbn".IndexOf(lower[0]) < 0 : "iukyaxcopjlvr".IndexOf(lower[0]) >= 0);   // K, I, u. ㅋ ㅎ ㅠ ㅜ ㅗ ㅡ ㅇ ㄴ 은 한국어 채팅에서 혼자 씀
             if (IsShiftSlipTypo(keys, null)) return false;
             List<Syllable> syl = Hangul.Compose(keys);
             if (IsEnglishWord(lower)) return true;    // 뒤 단어가 영어이니, 한국어 단어이기도 한 영어 단어(to=새, go=해)도 영어로
-            if (Korean.Contains(Hangul.Join(syl))) return false;
-            bool broken = false;
-            foreach (var s in syl) if (!s.Complete) broken = true;
-            return broken && !OnlyConsonants(syl) && HasVowel(lower) && LooksEnglish(lower) && EnglishScore(lower) > 0;
+            if (Korean.Contains(Hangul.Join(syl)) || KoreanChat(keys, lower)) return false;
+            if (AllCommon(syl) || OnlyConsonants(syl)) return false;
+            return HasVowel(lower) ? LooksEnglish(lower) && EnglishScore(lower) > 0 : keys.Count <= 5 && !MaybeTypingKorean(keys, null);   // smth, mrng 처럼 모음을 뺀 말
         }
 
         /// <summary>
@@ -714,26 +745,311 @@ namespace HanEngAuto
         /// 확실한 한국어 뒤에 붙은 애매한 말(공부 해 cause 의 해 = go)은 한국어로 둠.
         /// </summary>
         /// <param name="koreanBefore">prev 바로 앞이 방금 한글로 바꾼 단어임</param>
-        public int ContextCount(IList<List<Stroke>> prev, ConvertKind kind, bool koreanBefore)
+        /// <param name="flow">prev 의 단어마다, 그 단어를 치기 전의 문장 흐름 (NextFlow). 없으면 null</param>
+        public int ContextCount(IList<List<Stroke>> prev, ConvertKind kind, bool koreanBefore, IList<int> flow = null)
         {
             int i = prev.Count;
             while (i > 0 && (kind == ConvertKind.ToHangul ? LooksKoreanInContext(prev[i - 1]) : LooksEnglishInContext(prev[i - 1]))) i--;
+            // I want to 안녕: 영어를 두 단어 넘게 이어 친 뒤의 to 는 새 로 바꾸지 않음
+            if (kind == ConvertKind.ToHangul && flow != null) while (i < prev.Count && flow[i] >= 1 && PlainEnglish(EnglishText(prev[i]).ToLowerInvariant())) i++;
             if (kind == ConvertKind.ToEnglish)
             {
                 bool korean = i > 0 || koreanBefore;
                 // 내 computer, 제 steam: 앞 문맥이 없어도 so, wp 보다 내, 제 를 훨씬 많이 씀
-                while (i < prev.Count && AllCommon(Hangul.Compose(prev[i])) && !CapitalWord(prev[i]) && !SureEnglish.Contains(EnglishText(prev[i]))
+                while (i < prev.Count && AllCommon(Hangul.Compose(prev[i])) && !EnglishShift(prev[i]) && !SureEnglish.Contains(EnglishText(prev[i]))
                        && (korean || EnglishText(prev[i]) == "so" || EnglishText(prev[i]) == "wp")) { i++; korean = true; }
             }
             return prev.Count - i;
         }
 
-        /// <summary>첫 글자만 Shift 로 쳤고, 그 키에 쌍자음·ㅒㅖ 가 없음 (So, Ziri). 한국어를 칠 때는 Shift 를 누를 이유가 없는 키 → 영어라는 단서</summary>
-        static bool CapitalWord(IList<Stroke> keys)
+        /// <summary>
+        /// Shift 를 눌러도 한글이 그대로인 키(ㅁㄴㅇㄹㅎㅋㅌㅊㅍ ㅛㅕㅑㅗㅓㅏㅣㅠㅜㅡ)를 Shift 로 쳤는지 (So, GitHub, NASA) → 영어라는 단서.
+        /// Shift 를 이어서 누른 구간에 쌍자음·ㅒㅖ 키(Q W E R T O P)가 있으면 그 글자를 치다 묻은 것일 수 있어서 안 침 (EKfk = 따라, dKQk = 아빠, dO = 얘).
+        /// 단어 끝에만 묻은 것도 뒤의 ? ! 를 치려고 미리 누른 것일 수 있어서 안 침 (anjdI? = 뭐야?).
+        /// </summary>
+        static bool EnglishShift(IList<Stroke> keys)
         {
-            if (keys.Count < 2 || !keys[0].Shift || "qwertop".IndexOf(keys[0].Key) >= 0) return false;
-            for (int i = 1; i < keys.Count; i++) if (keys[i].Shift) return false;
-            return true;
+            if (keys.Count < 2) return false;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (!keys[i].Shift) continue;
+                int from = i;
+                bool changes = false;
+                for (; i < keys.Count && keys[i].Shift; i++) if ("qwertop".IndexOf(keys[i].Key) >= 0) changes = true;
+                if (!changes && (from == 0 || i < keys.Count && keys.Count >= 4)) return true;   // 중간 대문자는 짧은 말이면 오타일 수 있음 (aNf = 물)
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 처음부터 끝까지 Shift 로 친 2~5글자 약자인지 (KBS, LG, SK, GDP). 쌍자음·ㅒㅖ 키가 섞이면 3글자부터, 그리고 한글로는 깨질 때만 (TO = 썌 는 아님).
+        /// ㅇㅇ ㅁㅊ ㅋㅋㅠㅠ 같은 자모 놀이는 뺌.
+        /// </summary>
+        bool Acronym(IList<Stroke> keys, string lower, List<Syllable> syl)
+        {
+            if (keys.Count < 2 || keys.Count > 5 || OnlyOneJamoKind(lower) && !ShiftAcronyms.Contains(lower) && !CapsAcronyms.Contains(lower)) return false;
+            bool changes = false, laugh = true, broken = false;
+            foreach (var k in keys)
+            {
+                if (!k.Shift) return false;
+                if ("qwertop".IndexOf(k.Key) >= 0) changes = true;
+                if ("zgbnm".IndexOf(k.Key) < 0) laugh = false;
+            }
+            foreach (var s in syl) if (!s.Complete) broken = true;
+            return (!laugh || CapsAcronyms.Contains(lower)) && (!changes || broken && (keys.Count >= 3 || ShiftAcronyms.Contains(lower)) || keys.Count >= 4 && IsEnglishWord(lower) || keys.Count >= 3 && CapsAcronyms.Contains(lower));
+        }
+
+        /// <summary>쌍자음·ㅒㅖ 키가 섞인 2글자 약자 중 영어로 볼 것 (TV = ㅆㅍ)</summary>
+        static readonly HashSet<string> ShiftAcronyms = Set("tv pc pt ot ok kt it qr hr qa pr ps pd ea pg ir vr ar er tf rt cd cs sf gs dc");
+
+        /// <summary>대문자 약자 + 한글 (SNS가, TV를, ADHD증상을, A와)이면 앞은 영어, 뒤는 한글로 바꾼 결과. 한국어를 칠 때 첫 글자들만 Shift 로 치는 일은 없음</summary>
+        Decision CapsThenKorean(IList<Stroke> keys, bool hangulMode, string eng, string lower, string han, int shown)
+        {
+            int n = 0;
+            bool changes = false;
+            while (n < keys.Count && keys[n].Shift) { if ("qwertop".IndexOf(keys[n].Key) >= 0) changes = true; n++; }
+            if (n == 0 || keys.Count - n < 2 || IsEnglishWord(lower)) return null;
+            string head = lower.Substring(0, n);
+            List<Syllable> syl = Hangul.Compose(Part(keys, n, keys.Count));
+            string rest = Hangul.Join(syl);
+            if (changes && !(n == 2 ? ShiftAcronyms.Contains(head) : n > 2 && head != "the" && (IsEnglishWord(head) || CapsAcronyms.Contains(head)) && !AllCommon(Hangul.Compose(Part(keys, 0, n))))) return null;
+            bool ok = Josa.Contains(rest);
+            // 한 글자(A와, D를)는 한글로 치면 자모 하나 + 조사로 보일 때만
+            if (n == 1) ok = (ok || rest.StartsWith("팝") && syl.Count <= 2 || Pairs.Contains(head + rest)) && han == Hangul.Join(Hangul.Compose(Part(keys, 0, 1))) + rest && (ClearJosa.Contains(rest) || EnglishScore(lower) < 0);
+            else if (!ok && syl.Count == 1) ok = "방석용팝".IndexOf(rest, StringComparison.Ordinal) >= 0 || AllCommon(syl) && (ShiftAcronyms.Contains(head) || Mixers.Contains(head));   // PC방, VIP석
+            else if (!ok) ok = AllCommon(syl) && !IsEnglishWord(lower.Substring(n)) && EnglishScore(lower.Substring(n)) < 0;
+            if (!ok) return null;
+            return new Decision
+            {
+                Kind = ConvertKind.ToHangul, Converted = eng.Substring(0, n) + rest, Original = hangulMode ? han : eng,
+                DisplayedLength = shown, KeyString = lower, Mixed = true, SameMode = hangulMode
+            };
+        }
+
+        /// <summary>한글로 읽히는 드문 영어 단어 (gown = 해주, spa = 넴). 영문 상태로 친 영어 단어 바로 뒤에서만 영어로 봄</summary>
+        static readonly HashSet<string> EnglishAfterEnglish = Set("gown spa cot dork claus aha ahem sus goth sown dory chai wyrm goto wha ale dirk soto aka rot");
+
+        /// <summary>앞에 친 것까지 본 판단. prev: 띄어쓰기로 이어진 바로 앞의 안 바뀐 단어(없으면 null), afterDigit: 숫자 바로 뒤에 붙여 친 말</summary>
+        public Decision DecideAfter(IList<Stroke> prev, bool afterDigit, IList<Stroke> keys, bool hangulMode, IList<int> segs = null)
+        {
+            string lower = EnglishText(keys).ToLowerInvariant();
+            if (afterDigit && !Ignore.Contains(lower) && !SessionIgnore.Contains(lower))
+            {
+                if (Units.Contains(lower) || keys.Count == 1 && keys[0].Shift && "qwertop".IndexOf(lower[0]) < 0)   // 3D, 2L, 29th (29소 가 아니라), 16gb (16휴 가 아니라)
+                    return (hangulMode ? Flip(keys, true, segs) : null) ?? new Decision { Kind = ConvertKind.None };
+                List<Syllable> syl = hangulMode ? Hangul.Compose(keys, segs) : Hangul.Compose(keys);
+                string han = Hangul.Join(syl);
+                Decision unit = han.StartsWith("유로") ? null : MixedJosa(keys, hangulMode, EnglishText(keys), lower, han, hangulMode ? syl.Count : keys.Count, true);   // 16gb로
+                if (unit != null) return unit;
+                // 3층(cmd), 3층에, 2패(vo), 1무(an), 3부(qn), 1랭(fod), 10에(dp)
+                if (!hangulMode && (lower.StartsWith("cmd") && AllCommon(syl) || AfterDigit.Contains(lower))) return Flip(keys, false);
+            }
+            if (!hangulMode && prev != null && (prev.Count >= 3 || EnglishText(prev) == "a") && EnglishAfterEnglish.Contains(lower) && !ForceHangul.Contains(lower)
+                && IsEnglishWord(EnglishText(prev)) && !LooksKoreanInContext(prev)) return new Decision { Kind = ConvertKind.None };
+            return Decide(keys, hangulMode, segs);
+        }
+
+        /// <summary>영어 단어 뒤의 영문 상태에서도 한글로 바꿀 한 글자 낱말. 나머지(래 = fo, 소 = th, 곧 = rhe)는 of·the 의 오타일 때가 더 많아서, 뒤 단어가 한글로 바뀔 때 같이 바꿈</summary>
+        /// 오타를 신경 안 써도 되게 풀어 보니 제대로 친 영어가 1.0% → 2.4% 로 더 틀려서 그대로 둠
+        const string TopSyllables = "그난내안수이네좀왜더다한잘할것게해넌날건전걸거돼저제못나아오때너응줄또널말마";
+        const string CommonSyllables = "가어될자두몇뭐음와일큰야온예둘갈참씨곧꼭중된본번볼절순새적봐알돈니차밤올첫살후집딱문갖손세지늘존막총갔양데줘놈술눈애개주간분물서를옷입준단필년형별쓸의밥약잔군셋딸을칼샘맘달얘길짐열뭘";
+
+        /// <summary>한국어를 치던 중에도 '영어 + 조사' 로 볼 두 글자 영어 (tv를). 나머지는 오타일 때가 더 많음 (ㅡㄱ는 그는 → mr는)</summary>
+        static readonly HashSet<string> TwoLetters = Set("ai pc ui tv pt id it ip vr ar os js hr pr qa ms cd gm kb lg ok ux iq io hp py xi as");
+
+        /// <summary>찍힌 그대로도 말이 되는 단어인지 (해 = go). 문장부호 건너 앞 단어를 같이 바꿀 때는 이런 말을 안 건드림 (밥 해. Hello)</summary>
+        public bool Ambiguous(IList<Stroke> keys, bool hangulMode) { return hangulMode ? AllCommon(Hangul.Compose(keys)) : IsEnglishWord(EnglishText(keys)); }
+
+        /// <summary>앞말과 상관없이 영어로 보는 흔한 단어. so·wp 는 내·제 를 훨씬 많이 써서 뺌</summary>
+        bool PlainEnglish(string lower) { return lower != "so" && lower != "wp" && English.Contains(lower) && !MoreEnglish.Contains(lower) && !NoSuffix.Contains(lower); }
+
+        /// <summary>안 바뀌고 끝난 단어의 언어. 1: 영어, -1: 한국어, 0: 어느 쪽인지 모름 (오타, to = 새)</summary>
+        public int LanguageOf(IList<Stroke> keys, bool hangulMode)
+        {
+            List<Syllable> syl = Hangul.Compose(keys);
+            if (hangulMode) return AllCommon(syl) ? -1 : 0;
+            string lower = EnglishText(keys).ToLowerInvariant();
+            return lower == "a" || lower == "i" || lower.Length > 1 && IsEnglishWord(lower) && !Korean.Contains(Hangul.Join(syl)) ? 1 : 0;
+        }
+
+        /// <summary>문장 흐름: 같은 언어로 이어 친 단어 수. 영어면 +, 한국어면 -</summary>
+        public static int NextFlow(int flow, int language)
+        {
+            return language == 0 ? flow : language > 0 ? Math.Max(flow, 0) + 1 : Math.Min(flow, 0) - 1;
+        }
+
+        /// <summary>문장 흐름까지 본 판단: 앞에서 치던 언어로 친 오타일 수 있으면 바꾸지 않음 (I think fo → 래, 나는 ㅡㄱ는 → mr는)</summary>
+        public Decision InFlow(Decision d, IList<Stroke> keys, bool hangulMode, int flow)
+        {
+            if (hangulMode && flow < 0 && keys.Count == 1 && d.Kind == ConvertKind.ToEnglish) return KeepHangul(d);   // 비타민 C 먹어
+            if (d.Kind == ConvertKind.None || d.Forced || Level == 2) return d;
+            bool keep = false;
+            if (hangulMode && flow < 0)
+            {
+                int n = 0;
+                while (d.Mixed && n < d.Converted.Length && d.Converted[n] < 128) n++;
+                string head = d.Converted.Substring(0, n), low = head.ToLowerInvariant();
+                keep = n == 2 && head != head.ToUpperInvariant() && !TwoLetters.Contains(low) && !Mixers.Contains(low) && (low == "mr" || !PlainEnglish(low));   // no라고, hi는 은 바꿈. CG가 처럼 대문자로 친 것은 오타가 아님
+            }
+            else if (!hangulMode && flow > 0)
+            {
+                List<Syllable> syl = Hangul.Compose(keys);
+                string lower = EnglishText(keys).ToLowerInvariant();
+                if (d.Mixed) keep = d.Converted[1] >= 0xAC00 && !(keys[0].Shift && Pairs.Contains(d.Converted.ToLowerInvariant())) && !ClearJosa.Contains(d.Converted.Substring(1));   // Seh(She) → S도. Vitamin C를 은 바꿈
+                else if (syl.Count == 1) keep = TopSyllables.IndexOf(d.Converted, StringComparison.Ordinal) < 0 && (flow >= 2 || CommonSyllables.IndexOf(d.Converted, StringComparison.Ordinal) < 0);
+                else
+                {
+                    int from, to;
+                    bool chat = RunAtEnd(lower) == lower.Length || ChatCore(keys, lower, out from, out to);   // ㅋㅋㅋㅋ, 내가ㅋㅋㅋ
+                    keep = !chat && !Korean.Contains(d.Converted) && !(KoreanShift(keys) && AllCommon(syl)) && EnglishScore(lower) > (flow >= 2 ? 0 : 3);
+                }
+            }
+            return keep ? new Decision { Kind = ConvertKind.None } : d;
+        }
+
+        /// <summary>자음만 친 채팅 말 (ㅇㅇ ㄴㄴ ㅇㅋ ㄱㅅ ㅈㅅ ㅎㅇ ㄹㅇ ㅇㅈ ㄴㅇㅂ ㄹㅇㅋㅋ ㅈㄱㄴ ㄱㅊ ㄷㄷ). 뒤 단어가 한글로 바뀔 때만 같이 바꿈</summary>
+        static readonly HashSet<string> ChatJamo = Set("dd ddd ss sss dz rt wt gd fd dw sdq fdzz wrs rc ee");
+
+        /// <summary>영문 상태로 치면 멀쩡한 한글이 되는 명령어 (cls = 친, rm = 그). 명령어 창에서만 씀</summary>
+        static readonly HashSet<string> Commands = Set("cls dir rm cp vi dism rmdir du su go sys goto sh dd visudo dnf flatpak cl gh fd cmd dns smtp vps wlan tls sns co sha");
+
+        /// <summary>한글 상태로 쳤을 때 한국어로 둘 말: 해ㅠ 내ㅜ 개ㅡ 처럼 한 글자 뒤의 ㅠ·ㅜ·ㅡ (gob, son, rom)와 표정·초성 ㅇㅁㅇ ㅜㅁㅜ ㅁㅊㄷ (dad, nan, ace). 뒤 단어가 영어면 그때 같이 바뀜</summary>
+        static readonly HashSet<string> HangulKeep = Set("gob sob son rob ron rom don dom ton tom won dib din dim fob fon dad ada nan gag rad af ace");
+
+        /// <summary>영어이기도 하지만 숫자 바로 뒤에서는 한국어인 말: 패 무 부 랭 에</summary>
+        static readonly HashSet<string> AfterDigit = Set("vo an qn fod dp");
+
+        /// <summary>숫자 바로 뒤의 단위·서수 (16gb = 16휴, 60fps = 60렌). 한국어로 더 많이 쓰는 dl(10이), cl(3치), wh(10조)는 뺌</summary>
+        static readonly HashSet<string> Units = Set("th st nd rd kb mb gb tb pb kib mib gib tib kbps mbps gbps km cm mm nm um kg mg ml hz khz mhz ghz fps rpm bpm dpi ppi px pt em rem kw kwh mw gw mah kv mv am pm sec min mins hr hrs ms ft lb lbs oz inch bit bits byte bytes cal kcal cc mp kpa mpa hpa psi db usd krw k m p d g x c v ti xl");
+
+        static int RunAtEnd(string w) { int n = 1; while (n < w.Length && w[w.Length - 1 - n] == w[w.Length - 1]) n++; return n; }
+
+        static List<Stroke> Part(IList<Stroke> keys, int from, int to)
+        {
+            var l = new List<Stroke>(Math.Max(0, to - from));
+            for (int i = from; i < to; i++) l.Add(keys[i]);
+            return l;
+        }
+
+        /// <summary>
+        /// 한국어 채팅에서만 나오는 꾸밈을 떼어 낸 알맹이의 범위: 앞뒤에 붙은 ㅋㅋ ㅎㅎ ㅠㅠ ㅜㅜ (2번 이상), 끝에서 늘여 쓴 모음 (진짜ㅏㅏ).
+        /// 뗄 것이 없으면 false. 알맹이가 한글로 멀쩡한지는 안 봄
+        /// </summary>
+        static bool ChatCore(IList<Stroke> keys, string lower, out int from, out int to)
+        {
+            from = 0; to = lower.Length;
+            while (from < lower.Length && lower[from] == lower[0]) from++;
+            if (from < 2 || "zgbn".IndexOf(lower[0]) < 0) from = 0;
+            if (from == to) return false;   // ㅋㅋㅋ 뿐
+            int run = RunAtEnd(lower);
+            char last = lower[to - 1];
+            if (run >= 2 && "zgbn".IndexOf(last) >= 0)
+            {
+                to -= run;
+                if (last == 'g' && Hangul.Join(Hangul.Compose(Part(keys, from, to + 1))).EndsWith("좋")) to++;   // 좋ㅎㅎ 의 받침 ㅎ
+            }
+            else if (run >= 3 && "yuiophjklm".IndexOf(last) >= 0) to -= run - 1;   // 늘인 모음은 하나만 남김
+            return to > from && (from > 0 || to < lower.Length);
+        }
+
+        /// <summary>한글 상태에서 친 ㅠㅠ모두, 좀ㅎㅎ, 진짜ㅏㅏㅏ 인지</summary>
+        static bool KoreanChat(IList<Stroke> keys, string lower)
+        {
+            int from, to;
+            return ChatCore(keys, lower, out from, out to) && AllCommon(Hangul.Compose(Part(keys, from, to)));
+        }
+
+        /// <summary>꾸밈을 뗀 알맹이가 한국어면 true. text: 내가ㅋㅋㅋ (받침으로 붙은 내갘ㅋㅋ 가 아니라)</summary>
+        bool KoreanCore(IList<Stroke> keys, string lower, int from, int to, out string text)
+        {
+            List<Stroke> core = Part(keys, from, to);
+            List<Syllable> syl = Hangul.Compose(core);
+            string main = Hangul.Join(syl);
+            text = Hangul.Join(Hangul.Compose(Part(keys, 0, from))) + main + Hangul.Join(Hangul.Compose(Part(keys, to, keys.Count)));
+            if (!AllCommon(syl)) return false;
+            if (Korean.Contains(main)) return true;
+            // 한 글자(하ㅠㅠ)는 ㅋㅋ·ㅠㅠ 거나 세 번 이상일 때만 (robb, cunn 같은 이름)
+            return (syl.Count > 1 || Math.Max(from, keys.Count - to) >= 3 || lower.StartsWith("zz") || lower.EndsWith("zz"))
+                   && EnglishScore(lower.Substring(from, to - from)) < EnglishKeep;
+        }
+
+        /// <summary>늘여 쓴 영어의 원래 단어 (yesss → yes, helloooo → hello, sooon → 아님). 없으면 null</summary>
+        string Unstretched(string lower)
+        {
+            int run = RunAtEnd(lower), rest = lower.Length - run;
+            if (run < 3 || rest < 1) return null;
+            string one = lower.Substring(0, rest + 1), two = lower.Substring(0, rest + 2);
+            if (one == "ah" || one == "eh" || one == "oh" || one == "uh" || one == "um" || one == "em" || one == "hm") return one;   // ahhhh
+            return IsEnglishWord(one) ? one : IsEnglishWord(two) ? two : null;
+        }
+
+        /// <summary>단어 중간에 쌍자음·ㅒㅖ 키만 Shift 로 침 (wOrk = 쟤가, roT = 갰). 영어는 그 자리에 대문자를 쓰지 않음 → 한국어라는 단서</summary>
+        static bool KoreanShift(IList<Stroke> keys)
+        {
+            bool any = false;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (!keys[i].Shift) continue;
+                if (i == 0 || "qwertop".IndexOf(keys[i].Key) < 0) return false;
+                any = true;
+            }
+            return any;
+        }
+
+        static HashSet<string> Set(string words) { return new HashSet<string>(words.Split(' ')); }
+        /// <summary>줄임말에서 ' 뒤에 오는 말 → 앞에 올 수 있는 말. 's 는 John's 처럼 아무 영어 단어나 되므로 따로 봄</summary>
+        static readonly Dictionary<string, HashSet<string>> ShortForms = new Dictionary<string, HashSet<string>>
+        {
+            { "t", Set("don doesn didn can couldn won wouldn shouldn isn aren wasn weren hasn haven hadn ain mustn needn mightn shan") },
+            { "m", Set("i") },
+            { "re", Set("i you we they who what where there how these those") },
+            { "ve", Set("i you we they who could would should might must") },
+            { "ll", Set("i you he she it we they that this there who what") },
+            { "d", Set("i you he she it we they that there who what how where") },
+            { "all", Set("y") }, { "am", Set("ma") }, { "clock", Set("o") }, { "em", Set("let") },
+        };
+
+        /// <summary>한글 상태에서 친 영어 줄임말 (애ㅜ'ㅅ = don't, ㅑ'ㅡ = I'm)이면 바꾼 결과, 아니면 null. head: ' 앞, rest: ' 뒤</summary>
+        public Decision Contraction(IList<Stroke> head, IList<int> headSegs, IList<Stroke> rest, IList<int> restSegs)
+        {
+            if (head.Count == 0 || rest.Count == 0) return null;
+            foreach (var k in head) if (k.Caps) return null;   // 한글 모드 + Caps Lock 이면 화면 글자를 알 수 없음
+            foreach (var k in rest) if (k.Caps) return null;
+            string he = EnglishText(head), re = EnglishText(rest), h = he.ToLowerInvariant(), r = re.ToLowerInvariant();
+            HashSet<string> heads;
+            bool ok = r == "s" ? head.Count >= 2 && (IsEnglishWord(h) || Decide(head, true, headSegs).Kind == ConvertKind.ToEnglish)
+                               : ShortForms.TryGetValue(r, out heads) && heads.Contains(h);
+            if (!ok || Ignore.Contains(h + r) || SessionIgnore.Contains(h + r)) return null;
+            List<Syllable> a = Hangul.Compose(head, headSegs), b = Hangul.Compose(rest, restSegs);
+            return new Decision
+            {
+                Kind = ConvertKind.ToEnglish, Converted = he + "'" + re, Original = Hangul.Join(a) + "'" + Hangul.Join(b),
+                DisplayedLength = a.Count + 1 + b.Count, KeyString = h + r
+            };
+        }
+
+        /// <summary>
+        /// 선택한 글 변환. 한글과 영문이 섞여 있으면 잘못 친 조각만 골라 바꾸고 (dkssud 하세요 → 안녕 하세요),
+        /// 골라낼 것이 없으면 영문 조각을 모두 한글로 바꿈 (스크린tit을 → 스크린샷을). 한 가지 글자뿐이면 통째로 반대로.
+        /// </summary>
+        public string ConvertSelection(string s, out bool toHangul)
+        {
+            string whole = Hangul.ConvertText(s, out toHangul);
+            if (toHangul || !Regex.IsMatch(s, "[A-Za-z]")) return whole;
+            bool found = false, last = true;
+            string r = Regex.Replace(s, "[A-Za-z]+|[가-힣ㄱ-ㆎ]+", m =>
+            {
+                bool latin = m.Value[0] < 128, any;
+                var keys = new List<Stroke>();
+                foreach (char c in latin ? m.Value : Hangul.ConvertText(m.Value, out any)) keys.Add(new Stroke(char.ToLowerInvariant(c), char.IsUpper(c), false));
+                Decision d = DecideAfter(null, m.Index > 0 && char.IsDigit(s[m.Index - 1]), keys, !latin);
+                if (d.Kind == ConvertKind.None) return m.Value;
+                found = true; last = d.Kind == ConvertKind.ToHangul;
+                return d.Converted;
+            });
+            toHangul = last;
+            bool h;
+            return found ? r : Regex.Replace(s, "[A-Za-z]+", m => Hangul.ConvertText(m.Value, out h));
         }
 
         /// <summary>판단 없이 반대 모드로 바꾼 결과 ("지금 바로 변환" 단축키용). 바꿀 수 없으면 null</summary>
@@ -758,18 +1074,101 @@ namespace HanEngAuto
             "가", "이", "은", "는", "을", "를", "에", "의", "와", "과", "도", "로", "으로", "만", "에서", "에게", "한테", "께",
             "랑", "이랑", "까지", "부터", "처럼", "보다", "마다", "밖에", "조차", "이나", "나", "이든", "든", "이라도", "라도",
             "야", "이야", "요", "이요", "예요", "이에요", "인", "인데", "이고", "고", "이라", "라", "이라고", "라고", "이랑은",
-            "이다", "다", "였다", "이었다", "에선", "에서는", "에는", "으로는", "로는", "한테는", "이는", "이가", "에요" });
+            "이다", "다", "였다", "입니다", "입니까", "이라는", "라는", "이란", "인가", "인가요", "이었다", "에선", "에서는", "에는", "으로는", "로는", "한테는", "이는", "이가", "에요" });
+
+        /// <summary>키로 보면 영어 단어 끝에 거의 없는 조사 (Tom은 = Tomdms). 도(eh)·다(ek)·요(dy) 는 영어 끝과 헷갈려서 뺌 (Halteh, burek)</summary>
+        static readonly HashSet<string> ClearJosa = Set("은 는 이 가 을 를 의 에 와 과 에서 에게 한테 이랑 까지 부터 처럼 보다 입니다 입니까 이에요 이라는 라는 이라고 라고 에는 에서는");
+
+        /// <summary>글쇠가 영어 단어에 안 나오는 조사(라고 = fkrh, 에서 = dptj, 는 = sms)와 라고·라는 뒤에 이어 쓴 말(라고했어, 라는게)</summary>
+        static bool StrongJosa(string s) { return s.Length > 1 && ClearJosa.Contains(s) || "은는을를의와과만".Contains(s) || Quote(s); }
+        static bool Quote(string s) { s = s.TrimStart('이'); return s.StartsWith("라고") || s.StartsWith("라는"); }
+
+        /// <summary>영어+숫자 뒤에 이어 친 말(gpt4라고, win11에서)을 한글로 바꿔도 되는지. 비밀번호·코드(a1b)가 바뀌지 않게 조사만</summary>
+        public static bool AfterCode(string s) { return ClearJosa.Contains(s) || Quote(s) || s == "도" || s == "로" || s == "으로" || s == "만"; }
+
+        /// <summary>StrongJosa 앞의 말이 영어인지. 목록에 없는 말(snich라고)과 드문 단어(loading라고)도 봄</summary>
+        bool EnglishHead(List<Stroke> head, string p, List<Syllable> syl, string josa, bool hangulMode, string lower)
+        {
+            if (josa[0] == '라' && p.EndsWith("dl")) return false;   // appledl + 라고 가 아니라 apple + 이라고
+            // 라고·라는 은 받침 뒤에 안 붙음(이라고) → 랙라고 는 for라고. ㄹ 은 말라고·달라고 가 있어서 뺌
+            Syllable end = syl[syl.Count - 1];
+            int final = end.Complete ? (end.Text[0] - 0xAC00) % 28 : 0;
+            bool caps = head.TrueForAll(k => k.Shift);
+            if (josa[0] == '라' && final != 0 && final != 8 && (caps || IsEnglishWord(p))) return true;   // SKT라고 (났라고)
+            if (AllCommon(syl)) return p.Length >= 4 && (hangulMode ? SureEnglish.Contains(p) : PlainEnglish(p)) && !Korean.Contains(Hangul.Join(syl));   // work라고 (재가라고)
+            bool known = IsEnglishWord(p);
+            // 목록에 없는 말은 긴 조사부터: Maga이라는 을 Magadlfk는 으로 자르지 않게
+            if (!known) for (int i = head.Count - 1; i > 1; i--)
+            {
+                string longer = Hangul.Join(Hangul.Compose(Part(head, i, head.Count))) + josa;
+                if (Josa.Contains(longer) || Tails.Contains(longer) || Quote(longer)) return false;
+            }
+            // 통째로도 영어로 바뀔 말이면(brexitrk) 나누는 쪽이 나음
+            if (hangulMode) return (known || EnglishScore(p) > 5 || EnglishScore(lower) > 2) && Decide(head, true).Kind == ConvertKind.ToEnglish;
+            return known || caps || LooksEnglish(p) && EnglishScore(p) > 0;
+        }
+
+        /// <summary>영어 뒤에 붙는 하다·되다·시키다 (commit했어, update되면, test시켜줘)와 Josa 에 없는 조사 (api지만, github면)</summary>
+        static readonly HashSet<string> Tails = MakeTails();
+
+        static HashSet<string> MakeTails()
+        {
+            var t = Set("하고 하고는 하고도 하면 께서 께서는 으로서 로서 으로써 로써 에도 에만 에까지 에서만 에서도 에서의 에서부터 까지도 까지는 까지만 부터는 부터도 만이 만은 만을 만의 만도 만으로 로만 으로만 로도 으로도 로부터 으로부터 와는 와도 과는 과도 와의 과의 보다는 보다도 처럼은 한테도 한테서 에게는 에게도 "
+                      + "란 이며 이자 이든지 든지 거나 이거나 마저 대로 만큼 만큼은 만큼이나 끼리 씩 째 짜리 이야말로 야말로 같은 같이 같아 같아요 같은데 말고 말고는 빼고 이니 이어서 여서 일 일까 일까요 인지 인거 인듯 인데요 인데도 이신 이었던 였던");
+            foreach (string s in "지만 니까 네 네요 죠 라서 라면 면 라도 라니 었어 었어요 었는데 었습니다 었지 거든 거든요 잖아 잖아요 긴 기도 구나 군요".Split(' '))
+            {
+                t.Add("이" + s);
+                t.Add(s.StartsWith("었") ? "였" + s.Substring(1) : s);
+            }
+            string[] after = {
+                "다 고 고는 고도 고서 고요 고자 구 구요 는 는데 는데요 는지 는건 는게 는거 는걸 면 면서 면서도 니 니까 기 기만 기도 기로 기는 기가 기에 지 지만 지도 지는 지마 자 자고 자는 자마자 게 게끔 려고 려면 려는 러 거나 거든 든 든지 던 던데 네 네요 냐 냐고 나 나요 도록 신 시는 시면 시고 시죠 시나요 실 세요 며 므로 라 라고 라는 라면 다가 다보니 겠다 겠어 겠어요 겠네 겠네요 겠습니다 겠지 겠지만 겠는데 죠 지요",
+                " 요 서 서는 도 도되 야 야지 야돼 야해 야함 야할 야겠다 야죠 야만 줘 줘요 줘서 주세요 주면 주고 주는 주니 주네 주지 줄 준 줬 줬어 줬는데 줌 드림 드려 드릴 드립니다 봐 봐요 봐야 보고 보자 보면 보니 보니까 본 볼 봤 봤어 봤는데 봤더니 놓고 놓은 놨어 둬 둔 두고 뒀어 버려 버렸 버렸어 버린 버림 라 라고",
+                "다 다가 다고 다는 다면 다며 어 어요 어서 어도 어야 으면 으니 으니까 을 을때 음 는데 는데요 는지 네 네요 나 나요 냐 냐고 고 고요 지 지만 죠 지요 던 던데 습니다 습니까 거든 거든요 잖아 잖아요 구나 더니 더라 더라고 더라고요 더라구요 었던 었는데 었다",
+                " 까 까요 게 게요 거 건 걸 께 께요 지 지도 때 때는 때도 때마다 수 수록 수가 수도 수는 래 래요 려고 텐데 뿐 만 만한 듯 뻔 거야 거예요 거고 거임 거니까",
+                " 다 다고 다는 다면 다며 다음 뒤 뒤에 후 후에 지 채 거 건 것 걸 게 거야 테 번 듯 대 대요 데 데요 적 상태",
+                " 이 을 은 과 으로 에",
+                "니다 니다만 니까 시다" };
+            foreach (string stems in new[] { "하 해 했 할 한 함 합", "되 돼 됐 될 된 됨 됩", "시키 시켜 시켰 시킬 시킨 시킴 시킵" })
+            {
+                string[] stem = stems.Split(' ');
+                for (int i = 0; i < stem.Length; i++) foreach (string a in after[i].Split(' ')) t.Add(stem[i] + a);
+            }
+            return t;
+        }
+
+        /// <summary>앞부분이 한국어 단어이거나 한 글자라도 영어로 볼 묶음 (for문 = 랙문, sns계정 = 눈계정, x축, k팝)</summary>
+        static readonly HashSet<string> Pairs = Set("for문 if문 while문 else문 switch문 case문 try문 catch문 throw문 return문 import문 print문 select문 insert문 update문 delete문 where문 sql문 qr코드 dna검사 dna정보 dna분석 sns계정 sns광고 sns마케팅 sns채널 sns게시물 sns게시글 sns인증 dns서버 dns주소 dns설정 x축 y축 z축 x좌표 y좌표 z좌표 x선 a팀 b팀 c팀 a급 b급 c급 s급 a형 b형 o형 a안 b안 e메일 k팝 t셔츠 u턴 c언어 s사이즈 m사이즈 l사이즈 xl사이즈 a급영화 b급영화 c급영화");
+
+        /// <summary>한국어 문장 속의 짧은 영어(C, OO): 글자만 영어로 바꾸고 한글 상태는 그대로 ('ai가' 와 같은 방식)</summary>
+        static Decision KeepHangul(Decision d) { d.Kind = ConvertKind.ToHangul; d.Mixed = d.SameMode = true; return d; }
+
+        static bool Circles(string eng) { return eng.Length > 1 && eng.Trim('O') == ""; }
+
+        /// <summary>영어 뒤에 붙을 수 있는 말인지: 하다·조사(Tails), 또는 명사와 그 뒤의 조사 (파일, 파일을). noun: 명사 부분</summary>
+        bool IsTail(string head, string s, out string noun)
+        {
+            noun = "";
+            if (Tails.Contains(s)) return true;
+            for (int k = Math.Min(s.Length, 5); k > 0; k--)
+            {
+                string rest = s.Substring(k);
+                noun = s.Substring(0, k);
+                if ((Nouns.Contains(noun) || Pairs.Contains(head + noun)) && (rest == "" || Josa.Contains(rest) || Tails.Contains(rest))) return true;
+            }
+            return false;
+        }
 
         /// <summary>
         /// '영어 단어 + 조사' 로 나눠 볼 수 있으면 앞은 영어, 뒤는 한글로 바꾼 결과 (airk → ai가, 한글 상태의 먀가 → ai가). 아니면 null.
         /// 앞부분은 영어 단어 목록(또는 사용자가 예외로 둔 단어)에 있어야 하고, 한국어로도 말이 되는 경우(sork = 내가, tofh = 새로)는 한국어를 우선.
         /// </summary>
-        Decision MixedJosa(IList<Stroke> keys, bool hangulMode, string eng, string lower, string han, int shown)
+        /// <param name="unit">숫자 바로 뒤에 친 말: 앞부분을 단위로만 봄 (16gb로)</param>
+        Decision MixedJosa(IList<Stroke> keys, bool hangulMode, string eng, string lower, string han, int shown, bool unit = false)
         {
-            if (Korean.Contains(han) || Josa.Contains(han)) return null;   // 통째로 조사인 말(으로=dm+로, 에는, 보다)은 안 나눔
+            if (!unit && (Korean.Contains(han) || Josa.Contains(han))) return null;   // 통째로 조사인 말(으로=dm+로, 에는, 보다)은 안 나눔
             // 첫 글자가 쌍자음이고 전부 멀쩡한 한글이면 한국어 (쏟는 → The는 이던 문제)
-            if (keys[0].Shift && "qwert".IndexOf(keys[0].Key) >= 0 && char.IsLower(eng[1]) && AllCommon(Hangul.Compose(keys))) return null;
-            int max = Math.Min(keys.Count - 2, 8);   // 영어는 2글자 이상
+            bool korean = keys.Count > 1 && keys[0].Shift && "qwert".IndexOf(keys[0].Key) >= 0 && char.IsLower(eng[1]) && AllCommon(Hangul.Compose(keys));
+            int max = Math.Min(keys.Count - 1, 24);
             for (int n = 1; n <= max; n++)
             {
                 int split = keys.Count - n;
@@ -779,18 +1178,42 @@ namespace HanEngAuto
                 bool complete = true;
                 foreach (var s in tsyl) if (!s.Complete) complete = false;
                 if (!complete) continue;
-                string josa = Hangul.Join(tsyl);
-                if (!Josa.Contains(josa)) continue;
-
+                string josa = Hangul.Join(tsyl), noun = "";
+                bool plain = Josa.Contains(josa);
                 string p = lower.Substring(0, split), shownHead = eng.Substring(0, split);
+                // 3d영화, sf영화. 영문 상태에서는 vrey(very) 같은 영어 오타를 vr됴 로 나누지 않게 한국어다울 때만
+                bool mixer = (unit ? Units : Mixers).Contains(p) && (hangulMode || EnglishScore(lower) < -3) && !IsEnglishWord(lower) && AllCommon(tsyl) && !AllCommon(Hangul.Compose(Part(keys, 0, split)));
+                // 조사까지 붙였을 때 영어다움이 떨어지는 정도. 안 떨어지면 통째로 이름이나 드문 말 (wikileaks = wikile만, minsk = min나)
+                double drop = EnglishScore(p) - EnglishScore(lower);
+                bool whole = !hangulMode && drop < (IsEnglishWord(p) ? 0 : 4);
+                bool strong = !unit && split > 1 && StrongJosa(josa) && !(whole && josa.Length == 1) && AllCommon(tsyl);
+                // 목록에 없는 말 + 가 이 에 도 로: 조사까지 붙이면 영어다움이 뚝 떨어질 때 (brexitrk = brexit가)
+                if (!strong && !unit && plain && split >= 4 && josa.Length == 1 && "가이에도로".Contains(josa) && !IsEnglishWord(p) && AllCommon(tsyl))
+                    strong = drop > (hangulMode ? 2 : 4);
+                if (korean && !strong || !(Circles(shownHead) && AllCommon(tsyl)) && !plain && !mixer && !strong && !IsTail(p, josa, out noun)) continue;
+
+                bool circles = Circles(shownHead) && AllCommon(tsyl);   // OOO기, OO는
+                bool known = circles || mixer || noun != "" && Pairs.Contains(p + noun) || unit && Units.Contains(p);
+                if (!known && (unit || split < 2)) continue;   // 영어는 2글자 이상
                 // 대문자가 뒤쪽에만 있으면 영어가 아니라 쌍받침을 친 한국어 (쳤다 = cuTek → cuT다, 했을 = goTdmf → goT을 이던 문제)
-                if (shownHead != p && shownHead != p.ToUpperInvariant() && shownHead.Substring(1) != p.Substring(1)) continue;
-                if ((!IsEnglishWord(p) || MoreEnglish.Contains(p)) && !Ignore.Contains(p) && !SessionIgnore.Contains(p)) continue;
-                var headKeys = new List<Stroke>(split);
-                for (int i = 0; i < split; i++) headKeys.Add(keys[i]);
-                // 한글 상태에서 통째로 멀쩡한 글자면 짧은 약자(ai, api)나 확실한 영어만 나눔 (리마는 → flak는, 무민은 → anals은 이던 문제)
-                if (hangulMode && p.Length > 3 && !SureEnglish.Contains(p) && AllCommon(Hangul.Compose(keys))) continue;
-                if (Korean.Contains(Hangul.Join(Hangul.Compose(headKeys)))) continue;   // so=내, go=해, to=새 → 내가 · 해는 · 새로
+                if (shownHead != p && shownHead != p.ToUpperInvariant() && shownHead.Substring(1) != p.Substring(1)
+                    && split < 5 && !EnglishShift(Part(keys, 0, split))) continue;   // iPhone은, GitHub에 는 나눔
+                List<Syllable> hsyl = Hangul.Compose(Part(keys, 0, split));
+                if (!known && !(strong && EnglishHead(Part(keys, 0, split), p, hsyl, josa, hangulMode, lower)))
+                {
+                    if (korean) continue;
+                    // 다(ek)·요(dy)·야(di)·나(sk) 는 이름 끝과 겹쳐서 드문 단어 뒤에서는 안 나눔 (dalek, mundy, fendi)
+                    bool more = MoreEnglish.Contains(p) && plain && (whole && josa.Length == 1 || p.Length < 5 && (AllCommon(Hangul.Compose(keys)) || josa.Length == 1 && !"은는이가을를에의와과도로만".Contains(josa)));
+                    if ((!IsEnglishWord(p) || more) && !Ignore.Contains(p) && !SessionIgnore.Contains(p)) continue;
+                    // 하다·명사 꼬리는 앞부분이 한글로 깨지거나 확실한 영어일 때만 (행해 = god해, 약하고 = dir하고 로 안 나눔)
+                    if (!plain && AllCommon(hsyl) && !SureEnglish.Contains(p)) continue;
+                    if (josa == "해" && !hangulMode && split < 4) continue;   // fargo, ringo
+                    // 두 글자 영어는 한국어 오타와 헷갈림 (ㅡㄱ들 = 그들, ㅁㅅ해 = 못해) → 한글 상태에서는 두 글자 이상 낱말(ui버튼)만
+                    if (hangulMode && !plain && noun.Length < 2 && split == 2 && !TwoLetters.Contains(p)) continue;   // ㅁ라해(afk해) = 말해
+                    // 한글 상태에서 통째로 멀쩡한 글자면 짧은 약자(ai, api)나 확실한 영어만 나눔 (리마는 → flak는, 무민은 → anals은 이던 문제)
+                    if (hangulMode && p.Length > 3 && !SureEnglish.Contains(p) && AllCommon(Hangul.Compose(keys))) continue;
+                    if (Korean.Contains(Hangul.Join(hsyl))) continue;   // so=내, go=해, to=새 → 내가 · 해는 · 새로
+                }
 
                 return new Decision
                 {
@@ -807,6 +1230,14 @@ namespace HanEngAuto
         {
             var none = new Decision { Kind = ConvertKind.None };
             if (keys.Count == 0) return none;
+            if (!hangulMode && keys[0].Caps && !keys[keys.Count - 1].Caps)
+            {
+                // Caps Lock 으로 친 영어 뒤에 끄고 이어 친 한국어 (NASA라고): 화면 글자가 같은 Shift 로 바꿔서 봄
+                var shifted = new List<Stroke>(keys.Count);
+                foreach (var k in keys) shifted.Add(new Stroke(k.Key, char.IsUpper(k.EnglishChar), false));
+                Decision c = Decide(shifted, false);
+                return c.Mixed ? c : none;
+            }
             foreach (var k in keys) if (k.Caps) return none;
 
             string eng = EnglishText(keys);
@@ -822,17 +1253,33 @@ namespace HanEngAuto
             if (hangulMode && ForceEnglish.Contains(lower))
                 return new Decision { Kind = ConvertKind.ToEnglish, Converted = eng, Original = han, DisplayedLength = syl.Count, KeyString = lower, Forced = true };
 
+            // 대문자 한 글자 (K, I, 비타민 C). 시프트를 눌러도 한글이 같은 글쇠라 한국어면 누를 이유가 없음. ㅋ ㅎ ㅠ ㅜ 는 채팅에서 혼자 써서 뺌
+            // OO, OOO (이름·욕을 가린 동그라미): ㅒㅒ 라는 한국어는 없음
+            if (Circles(eng)) return hangulMode ? KeepHangul(new Decision { Converted = eng, Original = han, DisplayedLength = syl.Count, KeyString = lower }) : none;
+            if (hangulMode && Level > 0 && keys.Count == 1 && keys[0].Shift && "qwertopzgbn".IndexOf(lower[0]) < 0)
+                return new Decision { Kind = ConvertKind.ToEnglish, Converted = eng, Original = han, DisplayedLength = 1, KeyString = lower };
             if (keys.Count < (Level == 0 ? 3 : 2)) return none;
+
+            Decision caps = Level > 0 ? CapsThenKorean(keys, hangulMode, eng, lower, han, hangulMode ? syl.Count : keys.Count) : null;
+            if (caps != null) return caps;
 
             if (!hangulMode)
             {
+                if (Terminal && Commands.Contains(lower)) return none;
                 // 영문 상태에서 친 글자 -> 한글로 바꿀지
                 // Shift 를 잘못 눌러도(QLdir) 쌍자음이 없는 키(L=ㅣ 등)는 한글이 똑같으므로 그대로 판단 → 삐약
-                if (IsEnglishWord(lower)) return none;
+                bool koreanShift = KoreanShift(keys) && AllCommon(syl);
+                if (!koreanShift && (TypedEnglish(lower, han) || Unstretched(lower) != null || Level < 2 && Acronym(keys, lower, syl))) return none;
                 Decision mixed = MixedJosa(keys, false, eng, lower, han, keys.Count);
+                if (koreanShift && syl.Count > 1) return mixed ?? new Decision { Kind = ConvertKind.ToHangul, Converted = han, Original = eng, DisplayedLength = keys.Count, KeyString = lower };
+                // ㅋㅋㅋㅋ ㅠㅠㅠ 만 친 경우: 영어로는 안 쓰는 길이만 (zzz, ggg 는 그대로)
+                bool laughOnly = RunAtEnd(lower) == lower.Length && (lower[0] == 'b' ? keys.Count >= 3 : "zgn".IndexOf(lower[0]) >= 0 && keys.Count >= 4);
+                int from, to;
+                if (laughOnly || Level > 0 && ChatCore(keys, lower, out from, out to) && (KoreanCore(keys, lower, from, to, out han) || from >= 3 && KoreanCore(keys, lower, from - 1, to, out han)))   // 뒤쪽: ㅎㅎ해요 처럼 웃음과 첫소리가 같은 말
+                    return new Decision { Kind = ConvertKind.ToHangul, Converted = han, Original = eng, DisplayedLength = keys.Count, KeyString = lower };
                 if (mixed != null) return mixed;
                 if (!IsValidKorean(syl)) return none;
-                if (Level < 2 && !Korean.Contains(han) && EnglishScore(lower) > (CapitalWord(keys) ? CapitalKeep : EnglishKeep)) return none;   // 목록에 없는 이름·신조어 (shanti = 노무샤)
+                if (Level < 2 && !Korean.Contains(han) && EnglishScore(lower) > (EnglishShift(keys) ? CapitalKeep : EnglishKeep)) return none;   // 목록에 없는 이름·신조어 (shanti = 노무샤)
                 return new Decision
                 {
                     Kind = ConvertKind.ToHangul, Converted = han, Original = eng,
@@ -842,9 +1289,21 @@ namespace HanEngAuto
             else
             {
                 // 한글 상태에서 친 글자 -> 영문으로 바꿀지
-                if (CapitalWord(keys) && (IsEnglishWord(lower) || Level > 0 && !Korean.Contains(han) && LooksEnglish(lower) && EnglishScore(lower) > CapitalKeep))
+                Decision name = Level > 0 && keys[0].Shift && !IsEnglishWord(lower) ? MixedJosa(keys, true, eng, lower, han, syl.Count) : null;   // Mary가
+                if (name != null) return name;
+                if (Level > 0 && Acronym(keys, lower, syl) || EnglishShift(keys) && !OnlyOneJamoKind(lower) && (IsEnglishWord(lower) || Level > 0 && !Korean.Contains(han) && LooksEnglish(lower) && EnglishScore(lower) > CapitalKeep))
                     return new Decision { Kind = ConvertKind.ToEnglish, Converted = eng, Original = han, DisplayedLength = syl.Count, KeyString = lower };
                 if (Korean.Contains(han)) return none;
+                // ㅠㅠ모두, 좀ㅎㅎ, 진짜ㅏㅏㅏ: 꾸밈을 떼면 멀쩡한 한국어
+                if (!IsEnglishWord(lower) && KoreanChat(keys, lower)) return none;
+                // yesss, noooo: 늘여 쓴 영어 단어
+                string plain = Level > 0 ? Unstretched(lower) : null;
+                if (plain != null && !AllCommon(Hangul.Compose(Part(keys, 0, plain.Length))))
+                    return new Decision { Kind = ConvertKind.ToEnglish, Converted = eng, Original = han, DisplayedLength = syl.Count, KeyString = lower };
+                // 마지막 글자만 Shift 이고 글자는 완성됨 (햬 = gO, 냬 = sO): 영어를 그렇게 쓰지 않으니 한국어 오타
+                if (char.IsUpper(eng[eng.Length - 1]) && eng.Substring(0, eng.Length - 1) == lower.Substring(0, eng.Length - 1) && syl.TrueForAll(s => s.Complete)) return none;
+                // 해ㅠ, 내ㅜ, ㅇㅁㅇ. 얘ㅜ(dOn)·걔ㅠ(rOb) 처럼 중간의 쌍자음·ㅒㅖ 키만 Shift 로 친 것도 한국어
+                if (HangulKeep.Contains(eng) || syl.Count == 2 && syl[0].Complete && "ㅠㅜㅡ".Contains(syl[1].Text) && KoreanShift(keys)) return none;
                 if (IsShiftSlipTypo(keys, segs)) return none;   // 떄문, 뺴고, 썌 처럼 Shift 를 덜 뗀 한국어 오타
                 Decision mixed = IsEnglishWord(lower) ? null : MixedJosa(keys, true, eng, lower, han, syl.Count);   // week → we다 방지
                 if (mixed != null) return mixed;
@@ -859,17 +1318,22 @@ namespace HanEngAuto
                 bool dict = IsEnglishWord(lower);
                 if (typing && OddCase(eng)) return none;   // 했ㅇ(goTd), 했ㄴ(goTs)
                 // ㅋㅋ, ㅇㅇ, ㅠㅠ 같은 자음/모음 놀이 보호. 사전 단어는 한글 쪽에 자음과 모음이 섞여 있으면 허용 (html=ㅗ싀, thx=솥, btw=ㅠㅅㅈ)
-                if (!HasVowel(lower) && (!dict || OnlyOneJamoKind(lower))) return none;
+                if (!HasVowel(lower) && (!dict || OnlyOneJamoKind(lower)) && !SureEnglish.Contains(lower)) return none;
 
-                // 깨진 글자가 있고 철자가 영어에 가까우면 영어로 봄 (누ㅑ초 = snich): 신중은 사전 단어만, 보통은 4글자 이상, 적극은 3글자 이상·낮은 기준
-                // 깨진 글자 비율만 보던 때는 한국어 오타(안ㅕㅇ, 그래ㅛㅇ)의 7% 가 영어로 바뀌고 누ㅑ초 는 안 바뀌었음
+                // 깨진 글자가 있고 철자가 영어에 가까우면 영어로 봄 (누ㅑ초 = snich): 신중은 사전 단어만, 보통·적극은 3글자 이상 (적극이 더 낮은 기준)
+                // 깨진 글자 비율만 보던 때는 한국어 오타(안ㅕㅇ, 그래ㅛㅇ)의 7% 가 영어로 바뀌고 누ㅑ초 는 안 바뀌었음. 기준을 낮출수록 드문 이름을 더 살리고 오타를 더 바꿈 (지금 오타의 2%)
                 // 단, 완성된 글자 하나뿐이면(돍, 냬, 똠) 영어보다 한글 오타일 가능성이 높아서 사전 단어일 때만
                 // 모든 글자가 완성된 한글이면(드문 글자가 섞여도) 사전 단어일 때만: 딮기 · 롤챔스 같은 신조어·줄임말을 영어로 바꾸지 않음 (딮기 → elvrl)
                 bool oneSyllable = syl.Count == 1 && syl[0].Complete;
-                bool garbage = oneSyllable || broken == 0 || typing ? false   // 빈ㄷ, 당ㅅ 은 치는 중이거나 한글 오타
-                             : Level == 1 ? keys.Count >= 4 && !OnlyConsonants(syl) && LooksEnglish(lower) && EnglishScore(lower) > 4
+                bool consonant = lower.IndexOfAny("qwertasdfgzxcv".ToCharArray()) >= 0;   // 모음만 친 것(ㅗㅜㅑ)은 한국어 채팅
+                bool garbage = oneSyllable || broken == 0 || typing || !consonant ? false   // 빈ㄷ, 당ㅅ 은 치는 중이거나 한글 오타
+                             : Level == 1 ? keys.Count >= 3 && !OnlyConsonants(syl) && LooksEnglish(lower) && EnglishScore(lower) > 2
                              : Level == 2 ? keys.Count >= 3 && !OnlyConsonants(syl) && LooksEnglish(lower) && EnglishScore(lower) > 1
                              : false;
+                // 멀쩡한 글자가 하나도 없으면(ㄹㄷㅇㄷㄱㄷㄱ = federer, ㅑㅙㅔ = ihop) 짧거나 점수가 낮아도 영어. 모음만 친 것(ㅗㅜㅑ)은 한국어 채팅
+                if (Level > 0 && broken > 0 && invalid == syl.Count && keys.Count >= 3 && !typing && !OnlyConsonants(syl) && consonant && LooksEnglish(lower) && EnglishScore(lower) > 0) garbage = true;
+                // Aiyah = 먀ㅛ모: 첫 글자를 대문자로 친 깨진 말
+                if (Level > 0 && broken > 0 && keys.Count >= 3 && EnglishShift(keys) && !OnlyOneJamoKind(lower) && LooksEnglish(lower)) garbage = true;
                 if (!dict && !garbage) return none;
                 return new Decision
                 {

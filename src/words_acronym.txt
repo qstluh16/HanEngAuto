@@ -1,0 +1,67 @@
+# 약어 (IT·방송·게임·단체 이름). 한글 상태로 쳐도 영어로 바꾸고, 영문 상태로 치면 그대로 둠 (v1.5.0)
+# 대문자로 적은 것은 대문자로 쳤을 때만 영어로 봄: 소문자는 초성 채팅(CSV = ㅊㄴㅍ)과 헷갈림
+AAC abi abs ACL adb adsl AE AES AFK AGI ai ajax algo ama ansi api apk apm AR ARGS ARP asap ascii asic ASM asmr ASP AST atm aux avif AVX AWS bbc bbq
+bcc BGM BGP bios ble blob bmi bmp bmw bnb bpm bps bsd btc BTN bts CAD cbt CCTV CDC CDMA CDN ceo CERT cfo CGI CGV cia cicd cidr cif cio ciso cjk cli
+cmake cmos cms cmyk cnc cnn cobol comfyui conf cors cpa cpi cpm cpp cpu CRC CRL CRM CRT crud csi CSP CSR CSRF CSV CTA CTF cto CTR cuda curl CVE CVS
+DAO dbms DDL ddos DDR deps devops dhcp diff div diy dlc DLL dmg dmz dna docker docx dom dpi dpkg DRM DSL dslr DSP DTO DTP dup DVD DVI ebay ebpf ECC
+ECS EDR EDU EFI emmc epub ERD erp ESG espn ETA ETF ETL eur EV EX EXE EXFAT exif EXT FAQ fbi FDA ffmpeg fifa fifo flac flv fmt fob fomo fov fpga fps
+fqdn ftp fyi GCC gcp GDB GDP gdpr ggml gguf ghz gif gis git glibc glm glsl gltf gmo gmp gmt gnu goat gop gpg gpio GPL gps gpt gpu GRE grpc GSM GTK gui
+guid gzip hbm hbo hdd hdfs hdmi hdr hdtv hiv HLS hlsl hp hpc HRM HSL HSV html http https hud HWP hwpx iaas IAM ibm ICO ics ict ICU id ide IDL IDP idx
+ieee iis imap imdb ime imei imf img imo io ios iot ip ipa ipc ipo ips ipsec iq irc irl irs isbn isdn iso ISP it jar jdbc JDK jit jms jni jpa jpeg jpg
+jpop jre jrpg json JSP jsx jtbc JVM jwt kakaotalk kb kbo kbs kfc khz kms kosdaq kospi kpi kpop KVM kyc lan lcd LCK lcs ldap ldd lec led lg lgbt lhc
+lidar lisp llm llvm lms lol lora lpddr lpg lpga lpl LRU LSP lstm lte LTO lua LVM mba mbc mbps mbr mbti MCP MCU MDM mdx mfa mhz midi mime mkdir mkv mlb
+mma mmo mmorpg mmr mms moba mou mov mpeg mpg mpls mqtt mri mrt msg MSI mssql msvc mta MTU mtv mux mvc mvp mvvm mysql nac NAS nasa nat nato nav nba nda
+NDK nfc NFL nfs nft nginx NGO nhk nhl nic nlp nmap nntp nosql npc npm npu npx nsfw ntfs ntlm NTP num nvme nyc oauth obj obs obt ocr odbc ODM oecd OEM
+ogg oled onnx oop openai opencl opengl ORM os OSI ospf oss ost osx ota OTP ott paas pbx pc PCB PCI pcie PCM pda pdf PDU PEM perl pga PGP phd php pi
+pid pim ping pip pkg pki plc plsql plz pms png pnpm poc pos posix pov ppl ppm ppt pptx pr psd psql PSU pt ptsd pvc pve pvp pwa PWM pypi QA qemu QR QT
+RAG raid ram RAR rbac RDB rdbms RDP RDS redis REGEX repl RFC rfid RGB rgba rhel rlhf rmdir roi rom rpc rpg rpm RSA RSS rsvp rsync RTC rtmp rtos RTS
+rtsp RTX SAAS SATA sbs SCM SCP scsi SCSS SDD sdk SDN sdxl seo sftp siem sip sku smb smtp snmp soap soc sota sql sqlite sram SRC srgb SRT SSD SSE ssh
+sshd ssid SSL SSO SSR SSRF STD stdio stdlib STL STT sudo suv SVG SVM SVN SWF sys sysctl systemd tbh tcp TDD tdma tensorrt tftp TGZ tiff tldr tmi tmp
+tmux toc toml totp tpm tpu TSV TSX TTF TTK TTL TTS TTY TV TVN TXT uart ubuntu udid udp ufc ufo uhd ui uid uk uml unicef unix upnp uri url usa usb usd
+usr utc utf UTM uuid UV UWP ux VAE VAT vba vbs vcpu VFX VGA vim vip vit vlan vllm vmdk vmware vnc voip vpc vpn VR vram vrchat vue WAF wan WASD wasm
+WAV wbc webgl webm webp whoami wifi wmi wsdl wsgi wsl WTO WWDC WWE WWW xaml xcode XEN xgboost xhtml xi xinput xlsx xml xmpp xorg xpath XSD xslt XSS
+yacc yaml yml yolo youtube YTN ZFS zip zlib zsh
+# + 를 붙인 것은 한국어 문장에 섞어 쓰는 흔한 약어: 뒤에 어떤 한국어가 붙어도 영어와 한국어를 나눔 (sf영화, cg때문에)
+# 영화·쇼핑·게임 후기 30만 줄에서 영어로 쓴 횟수가 같은 키의 한글로 쓴 횟수보다 훨씬 많은 것만 (tv 597 : ㅅㅍ 2). ebs(듄)·vod(팽)·xl(티) 처럼 한글이 말이 되는 것은 뺌
++cg +sf +vr +dvd +bgm +gta +cgv +ocn +rts +cctv +ftl +psp +ucc +iptv +kbs +mbc +sbs +ost +ktx +csi +imdb +psd +rpg +fps +gtx +rtx +cpu +gpu +usb +ssd +dlc +npc +pvp +mmorpg +bmw +nba +mvp +dmc +xcom +scp +tcg +wwe +avgn +tvn +jyp +ufo
+tv pd av cd mc cf ea dc vs cs yg fc uv hd bj nc xs xxl pk oem vga wrc srpg goty gfwl jyj nhn physx dayz byc pre non dept govt gov sci eco feb nov oct dec aug est capt cbs nhs covid gdp nsa uae mit ussr usc arkansas iraqi armstrong walsh shenzhen seahawks essex gaza salem qatar flynn finn doesnt didnt km ft pm oz lbs mph
+PS KT EBS VOD AOS TPS DOA SOS XP SD NG PG SFC QTE TCG
+DAD DES DER ACE FDA EDS FCC DAS VERSA ADA FEST AFC ACC RAF CDS GAG GEE CDC DAT SGT CAS CASS FAA RAD EDT RSS SAS FFS DRE STD VEGA VER DEA DET ZAC AVG GARDE GRAS DAR STA VADER VERDE DAE ESA TAC SES STR STS TER SSR TAFT FTC ARS STE DRS CRETE RCA CERT CSR RET CFA DADE FFA SAR CSA ESQ FSA REECE ACS ECT EXT RAFA RSA ATV TXT DAW AZTEC TRA ATC ETF FRA GER SEQ AST ARD CFR FDR TERRE CFS CRC CRT SATA TRES ATF CST ACCRA ADV ASTRA ATA FAS FCA ADC AGAR CREE GCC SDS SSC SSE ATS CCS CDR DAWES EEG TEC AES ARR SDF ATTA CTS ADE ARTE CCA CDT GRE SRS ARG ASC CTR TES CAA CREWE DAC RFC ETS FARR FCS RAC SRC VCR EDC GDR SED AGRA DCS CAF GAZ GRAF RAAF TAXA TSE DSS SAA SERRA CRS DDT DSC GSA SCR TRAD ACTA CET DEG CCD CTE FEC TTC CAC ECG SCA WER ESE GARDA AAS CFC CSF EDD VERVE SSA FAC DDS DFW FTW RTE SCC WEVE AEC AGATE ESTES TRS AWD CAGR DFS EAS GRAFF STV TATAR ASST RDS TCA CSC DDR FWD RCS ADF CEC REQ AFD CECE CTV ECC RAFE AGAVE CAV CAVA DST RASA REDD SAV SCS AER CRE READE TERA VAX DCA GRA RADA CSE EDF STADE VCS VERE EEC FATWA RDA VAG FRS WAGGA CDA ECS SACRA TSS CTC FTS GRR RSC RTC SST TCS TERSE VERS CEA FTE GAFFE GARD RAR STC ACCT AFR DSA RATA RCD RTA ASR CRAG SADR TFT WRT CAREW GCS GWS WREST ASE TFC WCS ATR DFT GERT TTS AGR CERA DESC ECR ESSE CVT GARE SRA TARTE TETE CAE ERG SATE SDA SDR WAC DCC DRG AFS CFD CTF RCC TADA TRAV TRT WAWA AGT ASTA DAV EFT FEA GERE EADS EXC SAXE TRAC TVA ARDA ESR GTE RSV STG TAA TCR WCC CRAGS ERT GSC RCT VSS CAG DECCA STAGG SWA TERR TFS CCR ESSA RDF SSG TDD TESTA TWEE ACCA ADT CRESS FFT SASA SEV TEW TREV VFW
+com mps abu sep walt lil vic vii llc nsw quo ish bon pcs uni dunn exp jul fiji wwii crypto europa dnc aussie blvd mcgregor ari pbs yrs ernst
+georgian cbc coventry quasi sharia wouldnt shia tulsa yoo ibn rbi anaheim rubio anc usda vols xii gould sloan afro sachs vaughan fri greenland vin vitro wigan maj nasdaq
+wolfe xvi fab xiv amc blm highschool hms hoo shapiro antitrust cgi cheng demi jai soho nih renault sikh bom laos aero airbus causal thematic fitz mla napa psg qui
+roche cbi sanskrit austen goddard rahman celsius dei godfrey jeb dalai fide uno remy sai sharpe sig tanaka bcs gunn guyana kahn moi sirius urdu civ rai rama sama taurus
+xmas apc byrd gmbh sven msc nietzsche noaa wolff cosby ein fishery pty stu americana antigen ign ipl salford akira alfie nehru rohan thom algebraic bst ely gregor llp som
+tenn vidal viz zeke zulu bai byu cowan fei lng usps cosmo guido isla koh pci telugu cpc ito ono aqueous axial goethe mcleod pcb slavic woolf abd georg joo
+kei ric tay waldorf rgb rhodesia rothschild vogel alta prc sikhs ucl abdel baja exxon faso isi naacp topeka addis amtrak benji borneo cmc lps osborn osha pri quot saab
+toggle tonal cornerback currie guernsey sti woodley faust frau nrc rizzo sch vauxhall bds copa deus dreyfus gmc goodyear iraqis ism mcc nib pau sie antichrist bbl cato eucharist gaap
+rcmp sheehan suffix argos atwood canaan covent ecb gough mtg smyth assn bsc mio nmr ppc psn sui syn yugoslav afb gaul grossman gump subclass winn agm skew bab engel
+episodic epsom halfback roswell upi yaya argo baku bbs gaius jap sil bryn goaltender groot khrushchev psu supt ange ashford ashraf cfb cote cul drury msn oskar suh yahweh ayn
+fleur gaal mcg rigby snape abv argh cai dhoni encode mcneil mcs rajiv shih spc ven almeida astor guiana kelso nsc rbc waugh weil anno claudius deux dogmatic gael gio
+grosvenor osman sant selby uci worksheet wyndham xxi amar antigens beowulf deutschland dryden guatemalan pcc sarkar velcro wie alford armagh dist downplay fai gila heb rotc sandro bfa calc duggan
+erstwhile itu ngc thanos usp woodbury woodford ecm foia goebbels maha sbc dci katya mpc phys pps pti thesaurus tithe xix apo oswego sheng sina bri cbe euclid gottlieb maharaj
+transvaal xie xyz amalgam cic cig czechs emc fdic sel sudbury topsy uzbek viv atty delano gaol grundy ltc mcnair oclc spi stahl twofold uso adair bela haydn mahdi nbs
+quito rogan tekken addy eocene hei pto smyrna susquehanna ubc usmc xvii afrikaans amo bsp diehard ehrlich glut hearthstone quinlan rab sala tierney dekalb pfc psc rojas adel anni disrepair
+glyn kauffman oxley truro whoo wip aquila arnaud caudal hausa hsc icp malek queenstown sepia varna abo adkins aleksandr androgen darpa figueroa mst odo remus salma sousa tigris wye anima
+ciudad corrigan gilroy kcal slavs uhf volga waka aarp acceptor arno chroma danforth elgar kaufmann postscript psv rahm styrofoam adama coda earp glynn ivo jnr mdc ncc ntsb ppd redux
+tajik uti zonal aix cay chancel chekhov cmdr cru csm elektra ici zim afi apu coc delft futurist gibb mci ntsc riven sanborn sik spiro svp tern towne vila brickwork
+cana chrissie cogent icao mrc sco smp ajit anda citric cowen glencoe glyph joao ney septa snapdragon algal andorra cen diurnal dura guildhall torrens disraeli eldorado ihs luxor nlrb npa
+obv rox sligo thar tov xena axon bhd breaststroke chesney enrol galena georgians glyphs karlsruhe quip salvia swot turkic woodhead xxii zucker alzheimer capa cie drago feu godhead iago mlg
+ppr sandor slav tradeoff vogt alasdair aldous attn backstroke cirrus clos covalent dela dwelt etna sault subpar swaths tulsi vela wakanda adaptor aeon alban anselm atmos baka choco clarita dov
+dwi embiid fogg gauls glenwood nehemiah shaheen btu cormac cygnus efi entente fiftieth georgi glebe godard icbm oakwood uhuru voir waxman zona aire auerbach autosomal bixby coelho drawdown gesellschaft gros
+lys saya uab ugc vehement weeknight albus antithetical arb cip covey drudge eoin faceoff gwynn hab iwc kwok lengthwise mlc phs rapp rika sandia tsui veep zuckerman abn aco ahmadi
+aum bldg desoto dualism durante exalt ginn icm laszlo mab mmc neu pmc rspca saleem styx vey alcott angora aslam axons burka disuse dore galt glick lpc mcnabb mcveigh nei
+ptv rajput rukh sandeep sepals workbench bsn coauthor drupal kanawha mcp roz vocab workweek alene cytotoxic dvorak engle esau fossa irv kandy rosenbaum rudyard toma wyo acb chewie dogwood enos
+hornsby icj lsc spca afrika amb ashdown bmg causa cmu elec eri fco fenn nightcrawler radii selwyn stott tubman wolcott wyn cort dovey eula freehand gobi gustavus hosp ido mcf
+rhodesian sofie thalia ugo woburn aesop alaric bhakti cyl divan elbe elspeth flexor fwiw grosso iaa iia mkt nmc rapt rhodium rida rosin sigurd theistic theobald tikka ucsb vil ween
+welshman zaman zeb zinn acharya ashkenazi clarksburg dann doric firebrand gerhardt goetz gouda imd lcc pld sivan talc troika vittoria vivendi woodcut anaemia andie bch bma chorale dostoevsky entryway georgy
+gordie iud mtc myc nms selden swaraj terns yhwh abp alexia bajaj cim cima deform droit gorton ipso karna mch quarto renaud riba sakai shar shoreham vitale xxiv delray encroach
+eugen flyby ishii sangha serfdom spigot surg taoism thanh acyl ananda azusa drawl fmc gretna idp raab riche vickery weidman wenn worden goin dems blu ebola tehran ohh snapchat bjp
+htc dhabi nxt welp cena droid hahahaha nyt osu sinn dogg gunna ppv hahah scotus davos shahid cbn bnp oreo falcao zayn rbis banff annan deir tryna seuss kejriwal zumba
+agi wvu grohl weeknd unlv abreu flatbush aaliyah lauda hebdo tohoku hmv rusev vmas ihop wbo klitschko sopa abt aight altho deffo defo foto fotos hrs iirc iykyk mrng msgs
+retweet retweeted retweets smth smthn thanx thnx tix tmrw txts ughh urself vlog vlogs wdym whatcha wkend wknd yayy
+primark sandisk scaredy cinemark grandaddy
+# 소문자로 쳐도 영어로 볼 약어: 한글로 읽으면 글자가 깨지고(nfl = ㅜ리) 실제 한국어 글 260만 낱말에 한 번도 없음
+acl afk arp asm asp bgm bgp btn cdma cdn crl crm csp dao ddl dll drm dsl dsp dto dtp dvi edu etl gdb gpl gsm gtk hrm hsl hwp iam ico icu idl isp jdk jsp jvm kvm lck lru lsp lto lvm mcu mdm msi mtu ndk nfl ngo ntp odm orm osi otp pcm pdu pem pgp pwm rdb rdp scm scp sdn stl svm svn ttk ttl tty tvn utm uwp wto xen ytn shi
+# 흔한 영어·이름인데 한글로 읽으면 글자가 멀쩡한 말(goals = 해민) 중, 실제 한국어 글 260만 낱말에 한 번도 없는 것
+dish tory cody zhang shri woah cory quran sharma tutorials rican vivo rosen rossi ridley christy cosy smackdown siri thorne xiao chai tofu chatham situ aidan downey gogh soros toro antifa gigi tori enzo spelt gorman forsyth roadmap rotherham eyeshadow autos cochrane alam anand anfield todays vick enfield rosenthal goto rochdale aiden duval ajay citi cusp andi rowley zoey chechen chrissy cleo aldrich minsk saleh hayek marek tarek hollyoaks fendi gandy nandi gotti lendl wikileaks bokeh

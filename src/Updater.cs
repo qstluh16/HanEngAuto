@@ -60,7 +60,7 @@ namespace HanEngAuto
         {
             var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
             var version = new Version(((string)d["tag_name"]).TrimStart('v'));
-            if (version <= new Version(current)) return null;
+            if (version <= new Version(current.TrimEnd('b'))) return null;   // 1.4.3b = 1.4.3 다음 배포를 준비하는 베타
             foreach (Dictionary<string, object> a in (object[])d["assets"])
             {
                 string url = (string)a["browser_download_url"];
@@ -78,7 +78,7 @@ namespace HanEngAuto
         /// <summary>"앱 v1.2.3.exe" → "앱 v1.3.0.exe" (버전이 없는 이름은 그대로)</summary>
         public static string NewName(string path, string version)
         {
-            return Path.Combine(Path.GetDirectoryName(path), new Regex(@"\d+\.\d+\.\d+").Replace(Path.GetFileName(path), version, 1));
+            return Path.Combine(Path.GetDirectoryName(path), new Regex(@"\d+\.\d+\.\d+b?").Replace(Path.GetFileName(path), version, 1));
         }
 
         static bool Same(string a, string b) { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }

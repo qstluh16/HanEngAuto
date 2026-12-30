@@ -62,7 +62,7 @@ namespace HanEngAuto
             Check(!Hangul.IsCommonSyllable('똠'), "똠 = 비일반");
             Check(!Hangul.IsCommonSyllable('뷁'), "뷁 = 비일반");
 
-            var d = new Detector(Words.English(), Words.Korean(), Words.SureEnglish(), Words.MoreEnglish());
+            var d = Words.NewDetector();
             Console.WriteLine("== 영문 상태 -> 한글 ==");
             Decide(d, "dkssudgktpdy", false, ConvertKind.ToHangul, "안녕하세요");
             Decide(d, "rkatkgkqslek", false, ConvertKind.ToHangul, "감사합니다");
@@ -201,7 +201,7 @@ namespace HanEngAuto
             Check(f3 != null && f3.Converted == "dkssud" && f3.DisplayedLength == 2, "Flip [한] 안녕 -> " + (f3 == null ? "null" : f3.Converted + " del=" + f3.DisplayedLength));
 
             Console.WriteLine("== 판단 민감도 ==");
-            var lv = new Detector(Words.English(), Words.Korean(), Words.SureEnglish(), Words.MoreEnglish());
+            var lv = Words.NewDetector();
             lv.Level = 0;
             Decide(lv, "sp", false, ConvertKind.None, null);           // 신중: 한 글자는 안 바꿈
             Decide(lv, "dkssud", false, ConvertKind.ToHangul, "안녕");
@@ -281,7 +281,7 @@ namespace HanEngAuto
             Console.WriteLine("== 영어 활용형 (girls → 햐긴 이던 문제) ==");
             foreach (int lvl in new[] { 0, 1, 2 })
             {
-                var dl = new Detector(Words.English(), Words.Korean(), Words.SureEnglish(), Words.MoreEnglish()); dl.Level = lvl;
+                var dl = Words.NewDetector(); dl.Level = lvl;
                 foreach (string w in new[] { "girls", "Girls", "boys", "games", "played", "playing", "making", "cities", "stopped", "running", "airing", "streaming", "faster", "quickly" })
                     Decide(dl, w, false, ConvertKind.None, null);
                 Decide(dl, "dkssudgktpdy", false, ConvertKind.ToHangul, "안녕하세요");   // 한국어는 그대로 바뀜
@@ -318,7 +318,7 @@ namespace HanEngAuto
             Console.WriteLine("== 한국어를 치는 중에는 영어로 보지 않음 (빈ㄷ → qlse 이던 문제) ==");
             foreach (int lvl in new[] { 0, 1, 2 })
             {
-                var dt = new Detector(Words.English(), Words.Korean(), Words.SureEnglish(), Words.MoreEnglish()); dt.Level = lvl;
+                var dt = Words.NewDetector(); dt.Level = lvl;
                 foreach (string w in new[] { "빈ㄷ", "했ㅇ", "했ㄴ", "영ㅇ", "당ㅅ", "정ㅁ", "괜ㅊ", "약ㅇ", "행ㅇ", "여깄ㅇ" })
                 { bool u; Decide(dt, Hangul.ConvertText(w, out u), true, ConvertKind.None, null); }
                 foreach (string w in new[] { "hello", "today", "with", "soda", "alex", "stopped", "used", "week", "daddy" }) Decide(dt, w, true, ConvertKind.ToEnglish, w);
@@ -339,7 +339,7 @@ namespace HanEngAuto
             foreach (string w in new[] { "rap", "snich", "snitch", "british", "smith", "kotlinx", "vietnam" }) Decide(d, w, true, ConvertKind.ToEnglish, w);
             foreach (string w in new[] { "reddy", "brody", "dna", "siri", "shanti", "ann", "ron", "rap", "snich" }) Decide(d, w, false, ConvertKind.None, null);
             foreach (string w in new[] { "의", "인", "친", "님", "최", "컵" }) Decide(d, Hangul.ToKeys(w), false, ConvertKind.ToHangul, w);
-            foreach (string w in new[] { "믿고", "믿을", "묻는", "해주고", "내주고", "애교", "그래ㅛㅇ", "말이ㅑㅇ", "사ㅏㄻ이", "ㅏㄴ녕", "너ㅜㅁ", "안ㅕㅇ", "네ㅔ" })
+            foreach (string w in new[] { "믿고", "믿을", "묻는", "해주고", "내주고", "애교", "그래ㅛㅇ", "말이ㅑㅇ", "사ㅏㄻ이", "너ㅜㅁ", "안ㅕㅇ", "네ㅔ" })
             { bool u; Decide(d, Hangul.ConvertText(w, out u), true, ConvertKind.None, null); }
             foreach (string w in new[] { "ㅁㅊ", "ㅎㄷㄷ", "ㄷㄷ", "ㄹㅇ", "ㅇㅈ", "ㄱㅅ", "ㅈㅅ", "ㅊㅊ", "ㄴㄴ", "ㅇㅋ", "ㅁㅊㄴ", "ㅇㄱㄹㅇ", "ㅅㄱ", "ㄱㄷ" })
             {
@@ -348,7 +348,7 @@ namespace HanEngAuto
             }
 
             Console.WriteLine("== 앞 문맥 / 대문자 단서 ==");
-            var dc = new Detector(Words.English(), Words.Korean(), Words.SureEnglish(), Words.MoreEnglish());   // 위에서 넣은 예외 단어가 없는 새 판정기
+            var dc = Words.NewDetector();   // 위에서 넣은 예외 단어가 없는 새 판정기
             Func<string, bool, int> ctx = (s, kb) => { var p = new List<List<Stroke>>(); foreach (string w in s.Split(' ')) p.Add(K(w)); return dc.ContextCount(p, ConvertKind.ToEnglish, kb); };
             Check(ctx("rhdqn go", false) == 0 && ctx("go", true) == 0, "공부 해 + 영어: 해 는 그대로");
             Check(ctx("so", false) == 0 && ctx("wp", false) == 0 && ctx("So", false) == 1, "내/제 + 영어: 그대로, So 는 영어");
@@ -356,6 +356,134 @@ namespace HanEngAuto
             foreach (string w in new[] { "Ziri", "So", "Go", "Shawi" }) { Decide(dc, w, true, ConvertKind.ToEnglish, w); Decide(dc, w, false, ConvertKind.None, null); }
             foreach (string w in new[] { "Dkssud", "Skrk", "Gksrnr" }) Decide(dc, w, false, ConvertKind.ToHangul, Hangul.FromKeys(w));
             foreach (string w in new[] { "리마는", "무민은" }) Decide(dc, Hangul.ToKeys(w), true, ConvertKind.None, null);
+
+            Console.WriteLine("== Shift 를 눌러도 한글이 그대로인 키를 Shift 로 친 경우 (v1.5.0) ==");
+            foreach (string w in new[] { "GitHub", "DirectX", "AirPods", "NASA", "FIFA", "KBS", "MBC", "LG", "SK", "GDP", "LTE" }) { Decide(dc, w, true, ConvertKind.ToEnglish, w); Decide(dc, w, false, ConvertKind.None, null); }
+            // 쌍자음 앞뒤나 단어 끝에 묻은 Shift, 자모 놀이는 한국어로 둠: 떄문 따라 아빠 있다 얘기 / 뭐야? 나? / ㅇㅇ ㅋㅋㅠㅠ ㅁㅊ
+            foreach (string w in new[] { "EOans", "EKfk", "EHdks", "dKQk", "dLTek", "DOrl", "anjdI", "sK", "gO", "TO", "DD", "ZZBB", "BB", "AC", "ZZZ", "BMB" }) Decide(dc, w, true, ConvertKind.None, null);
+            foreach (string w in new[] { "EKfk", "dKQk", "dLTek", "DKssud", "anjdI" }) Decide(dc, w, false, ConvertKind.ToHangul, Hangul.Join(Hangul.Compose(K(w))));
+
+            Console.WriteLine("== 영어 줄임말 (don't) ==");
+            Func<string, Decision> sf = s => { string[] p = s.Split('\''); return dc.Contraction(K(p[0]), null, K(p[1]), null); };
+            foreach (string w in new[] { "don't", "Don't", "can't", "won't", "didn't", "isn't", "I'm", "it's", "let's", "I'll", "we're", "you've", "he'd", "that's", "John's", "y'all", "o'clock" })
+            { var r = sf(w); Check(r != null && r.Converted == w, "줄임말: " + w + " <- " + (r == null ? "null" : r.Original + " del=" + r.DisplayedLength)); }
+            Check(sf("don't").Original == "애ㅜ'ㅅ" && sf("don't").DisplayedLength == 4, "애ㅜ'ㅅ → don't: 지울 글자 4개");
+            foreach (string w in new[] { "dkssud'dms", "sork'fk", "dkssud's", "go'dy", "don'dms", "rk't", "zz'zz" }) Check(sf(w) == null, "줄임말 아님: " + w);
+
+            Console.WriteLine("== 한국어 채팅·늘여 쓰기 (v1.5.0) ==");
+            string[] chat = { "sorkzzz", "내가ㅋㅋㅋ", "zzzsork", "ㅋㅋㅋ내가", "sorkgg", "내가ㅎㅎ", "bbdho", "ㅠㅠ왜", "gkbbb", "하ㅠㅠㅠ", "wlsWkkkk", "진짜ㅏㅏㅏ", "dkssudzz", "안녕ㅋㅋ", "whggg", "좋ㅎㅎ", "gggody", "ㅎㅎ해요", "zzzz", "ㅋㅋㅋㅋ", "bbb", "ㅠㅠㅠ", "wOrk", "쟤가" };
+            for (int i = 0; i < chat.Length; i += 2) { Decide(dc, chat[i], false, ConvertKind.ToHangul, chat[i + 1]); Decide(dc, chat[i], true, ConvertKind.None, null); }
+            foreach (string w in new[] { "ㅠㅠ모두", "좀ㅎㅎ", "ㅎㅎ제가" }) { bool u; Decide(dc, Hangul.ConvertText(w, out u), true, ConvertKind.None, null); }
+            foreach (string w in new[] { "zzz", "gg", "egg", "jazz", "buzz", "sooo", "tooo", "whennn", "yesss", "noooo", "hellooo", "Ann", "ahhhh" }) Decide(dc, w, false, ConvertKind.None, null);
+            foreach (string w in new[] { "yesss", "noooo", "hellooo", "pleaseee", "jazz" }) Decide(dc, w, true, ConvertKind.ToEnglish, w);
+            foreach (string w in new[] { "ㅠㅠ모두", "좀ㅎㅎ", "진짜ㅏㅏㅏ", "내가ㅋㅋㅋ" }) { bool u; Check(!dc.LooksEnglishInContext(K(Hangul.ConvertText(w, out u))), "뒤 단어가 영어여도 그대로: " + w); }
+            Check(dc.LooksKoreanInContext(K("zzz")) && dc.LooksKoreanInContext(K("bb")) && !dc.LooksKoreanInContext(K("gg")), "ㅋㅋㅋ 는 뒤 단어가 한글이면 한글, gg 는 그대로");
+
+            Console.WriteLine("== 약자+한글, 서수, 앞말 (v1.5.0) ==");
+            foreach (string[] w in new[] { new[] { "SNSrk", "SNS가" }, new[] { "TVfmf", "TV를" }, new[] { "ADHDwmdtkddmf", "ADHD증상을" }, new[] { "PCqkd", "PC방" }, new[] { "Kvkqdmf", "K팝을" }, new[] { "Adhk", "A와" },
+                                           new[] { "Tomdms", "Tom은" }, new[] { "Maryrk", "Mary가" }, new[] { "iPhonedms", "iPhone은" }, new[] { "GitHubdp", "GitHub에" } })
+                foreach (bool h in new[] { false, true }) Decide(dc, w[0], h, ConvertKind.ToHangul, w[1]);
+            foreach (string w in new[] { "TV", "CSS", "css", "wtf", "vs", "npx", "The", "Ziri" }) { Decide(dc, w, true, ConvertKind.ToEnglish, w); Decide(dc, w, false, ConvertKind.None, null); }
+            foreach (string w in new[] { "THEdkwu", "EKfk", "cuTek", "goTdmf", "Thesms" }) Check(dc.Decide(K(w), true).Kind == ConvertKind.None, "한국어 그대로: " + w);
+            foreach (string w in new[] { "burek", "scaredy" }) Check(!(dc.Decide(K(w), false).Converted ?? "").StartsWith("Halt도") && !(dc.Decide(K(w), false).Converted ?? "").StartsWith("bur다"), "조사로 안 나눔: " + w);
+            Check(dc.DecideAfter(null, true, K("th"), false).Kind == ConvertKind.None && dc.DecideAfter(null, true, K("th"), true).Converted == "th", "29th 는 29소 가 아님");
+            Check(dc.DecideAfter(null, false, K("th"), false).Converted == "소", "숫자 뒤가 아니면 소");
+            Check(dc.DecideAfter(K("cap"), false, K("gown"), false).Kind == ConvertKind.None && dc.DecideAfter(null, false, K("gown"), false).Converted == "해주", "영어 단어 뒤의 gown 은 그대로");
+            Check(dc.LooksKoreanInContext(K("dd")) && dc.LooksKoreanInContext(K("rt")) && !dc.LooksKoreanInContext(K("tv")), "ㅇㅇ 알겠어: 뒤 단어가 한글이면 한글");
+
+            Console.WriteLine("== 영어 + 하다·조사·낱말 (v1.5.0) ==");
+            foreach (string w in new[] { "commit했어", "update하고", "test해봐", "merge됐는데", "import시켜줘", "api들", "github지만", "server니까", "pdf파일", "sns계정", "for문", "ui버튼", "x축", "dna검사" })
+            {
+                bool u; string en = System.Text.RegularExpressions.Regex.Match(w, "^[a-z]+").Value, k = en + Hangul.ConvertText(w.Substring(en.Length), out u);
+                foreach (bool h in new[] { false, true }) Decide(dc, k, h, ConvertKind.ToHangul, w);
+            }
+            foreach (string w in new[] { "works", "goals", "towns", "texans", "ringo", "fargo", "longo", "django" }) Decide(dc, w, false, ConvertKind.None, null);
+
+            Console.WriteLine("== 숫자 + 단위 (v1.5.0) ==");
+            Func<string, bool, string> num = (k, h) => { var r = dc.DecideAfter(null, true, K(k), h); return r.Kind == ConvertKind.None ? "그대로" : r.Converted; };
+            foreach (string w in new[] { "gb", "fps", "kg", "cm", "px", "mb" }) Check(num(w, true) == w && num(w, false) == "그대로", "16" + w + " → " + num(w, true) + " / " + num(w, false));
+            Check(num("gbfh", true) == "gb로" && num("gbfh", false) == "gb로", "16gb로");
+            Check(num("cmd", false) == "층" && num("cmddp", false) == "층에" && num("vo", false) == "패" && num("cmd", true) == "그대로", "3층, 3층에, 2패");
+            Check(num("dnjf", false) == "월" && num("rodnjf", true) == "그대로", "3월, 3개월");
+
+            Console.WriteLine("== 약어·짧은 말·표정 (v1.5.0) ==");
+            foreach (string w in new[] { "bgm", "apk", "smtp", "gpt", "ai", "end", "CSV", "NFL" }) { if (w != "bgm") Decide(dc, w, true, ConvertKind.ToEnglish, w); Decide(dc, w, false, ConvertKind.None, null); }
+            Decide(dc, "BGM", true, ConvertKind.ToEnglish, "BGM");
+            foreach (string w in new[] { "해ㅠ", "내ㅜ", "개ㅡ", "ㅇㅁㅇ", "ㅜㅁㅜ", "ㅈㅁㄴ", "ㄴ내", "ㅊㄴㅍ", "재가", "신", "눈" }) { bool u; string k = Hangul.ConvertText(w, out u); if (w != "ㅈㅁㄴ") Decide(dc, k, true, ConvertKind.None, null); }
+            foreach (string w in new[] { "뭔", "뭘", "평", "봇", "팁", "넷" }) Decide(dc, Hangul.ToKeys(w), false, ConvertKind.ToHangul, w);
+            var koSet = new HashSet<string>(); foreach (string w in Words.Korean()) koSet.Add(Hangul.ToKeys(w).ToLowerInvariant());
+            foreach (string entry in Words.Acronyms()) { string a = entry.TrimStart('+'); Check(char.IsUpper(a[0]) || a == "dna" || !koSet.Contains(a), "약어와 한국어 단어장이 겹침: " + a); }
+
+            Console.WriteLine("== 명령어 창 (v1.5.0) ==");
+            var dterm = Words.NewDetector();
+            Decide(dterm, "cls", false, ConvertKind.ToHangul, "친");
+            dterm.Terminal = true;
+            foreach (string w in new[] { "cls", "rm", "cp", "dir", "sudo" }) { Decide(dterm, w, false, ConvertKind.None, null); Check(!dterm.LooksKoreanInContext(K(w)), "뒤 단어가 한글이어도 그대로: " + w); }
+            Decide(dterm, "dkssud", false, ConvertKind.ToHangul, "안녕");
+            Check(Detector.IsTerminal("ConsoleWindowClass") && Detector.IsTerminal("CASCADIA_HOSTING_WINDOW_CLASS") && !Detector.IsTerminal("Notepad"), "명령어 창 알아보기");
+
+            Console.WriteLine("== 섞인 글 선택 변환 (v1.5.0) ==");
+            foreach (string[] w in new[] { new[] { "스크린tit을", "스크린샷을" }, new[] { "dkssud 하세요", "안녕 하세요" }, new[] { "이건 xptmxm 입니다", "이건 테스트 입니다" }, new[] { "github에 dhffla", "github에 올림" },
+                                           new[] { "dkssud", "안녕" }, new[] { "안녕", "dkssud" }, new[] { "용량 16gb dlqslek", "용량 16gb 입니다" }, new[] { "123 !?", "123 !?" } })
+            { bool toHan; string got = dc.ConvertSelection(w[0], out toHan); Check(got == w[1], "선택 변환: " + w[0] + " → " + got + " (기대 " + w[1] + ")"); }
+
+            Console.WriteLine("== 문장 흐름 (v1.5.0) ==");
+            Func<string, bool, int, string> fl = (k, h, n) => { var r = dc.InFlow(dc.Decide(K(k), h), K(k), h, n); return r.Kind == ConvertKind.None ? "그대로" : r.Converted; };
+            foreach (string w in new[] { "fo", "th", "rhe", "Seh" }) Check(fl(w, false, 0) != "그대로" && fl(w, false, 2) == "그대로", "영어를 치던 중의 오타: " + w + " (처음이면 " + fl(w, false, 0) + ")");
+            foreach (string w in new[] { "안녕", "네", "왜", "내가", "나도", "있는", "듣고", "좋아", "떡볶이", "메롱", "했어", "감사합니다", "ㅋㅋㅋㅋ", "ㅠㅠㅠ", "내가ㅋㅋㅋ", "C를" })
+            { bool u; string k = w == "C를" ? "Cfmf" : Hangul.ConvertText(w, out u); Check(fl(k, false, 3) == w, "영어 세 단어 뒤에도 한글로: " + w + " → " + fl(k, false, 3)); }
+            Check(fl("dht", false, 1) == "옷" && fl("dht", false, 2) == "그대로", "한 글자 낱말은 영어가 길게 이어질수록 까다롭게: 옷");
+            Check(fl("mrsms", true, 0) == "mr는" && fl("mrsms", true, -1) == "그대로" && fl("tvfmf", true, -1) == "tv를" && fl("cdfmf", true, -3) == "cd를", "한국어를 치던 중의 ㅡㄱ는 은 그대로, tv를·cd를 은 바꿈");
+            foreach (string w in new[] { "hello", "yesss", "KBS", "github", "snich" }) Check(fl(w, true, -5) == w, "한국어를 치던 중에도 영어로: " + w);
+            Check(dc.LanguageOf(K("want"), false) == 1 && dc.LanguageOf(K("to"), false) == 0 && dc.LanguageOf(K("thsi"), false) == 0 && dc.LanguageOf(K("dkssud"), true) == -1 && dc.LanguageOf(K("mr"), true) == 0, "안 바뀐 단어의 언어");
+            Check(Detector.NextFlow(2, 1) == 3 && Detector.NextFlow(2, -1) == -1 && Detector.NextFlow(-2, 1) == 1 && Detector.NextFlow(-2, 0) == -2, "흐름 세기");
+            Func<string, int[], int> back = (s, n) => { var p = new List<List<Stroke>>(); foreach (string w in s.Split(' ')) p.Add(K(w)); return dc.ContextCount(p, ConvertKind.ToHangul, false, n); };
+            Check(back("to", new[] { 2 }) == 0 && back("to", new[] { 0 }) == 1 && back("so", new[] { 2 }) == 1 && back("to rk", new[] { 2, 2 }) == 1 && back("rk sms", new[] { 0, 0 }) == 2, "I want to 안녕 의 to 는 그대로, 내·가 는 바꿈");
+            var dag = Words.NewDetector(); dag.Level = 2;
+            Check(dag.InFlow(dag.Decide(K("fo"), false), K("fo"), false, 3).Converted == "래", "적극은 흐름을 안 봄");
+
+            Console.WriteLine("== 한국어에 섞어 쓰는 영어 (v1.5.0) ==");
+            foreach (string[] w in new[] { new[] { "cg", "cg" }, new[] { "CG", "CG" }, new[] { "tv", "tv" }, new[] { "gta", "gta" }, new[] { "dvd", "dvd" }, new[] { "cgrk", "cg가" }, new[] { "CGrk", "CG가" }, new[] { "sfdudghk", "sf영화" },
+                                           new[] { "cgEoansdp", "cg때문에" }, new[] { "SFdudghk", "SF영화" }, new[] { "TVvks", "TV판" }, new[] { "EBSdptj", "EBS에서" }, new[] { "PSfh", "PS로" }, new[] { "AOS", "AOS" }, new[] { "asfmf", "as를" }, new[] { "mtkdlwm", "m사이즈" }, new[] { "brmqdudghk", "b급영화" } })
+                Check(fl(w[0], true, -2) == w[1], "한국어를 치던 중의 영어: " + w[1] + " → " + fl(w[0], true, -2));
+            // 한국어 오타·표정과 겹치는 것은 그대로: 네가(ㅔㄴ가) 오전(ㅗㅇ전) 싶어(ㅅㅍ어) ㅊㅊ ㅡㅠ 듄 티 팽 맨
+            foreach (string w in new[] { "psrk", "hdwjs", "tvdj", "cc", "mb", "ebs", "xl", "vod", "aos" }) Check(fl(w, true, -2) == "그대로", "한국어로 둠: " + Hangul.FromKeys(w) + " → " + fl(w, true, -2));
+            foreach (string w in new[] { "vrey", "avriety" }) Check(fl(w, false, 2) == "그대로", "영어 오타를 나누지 않음: " + w + " → " + fl(w, false, 2));
+            Check(num("d", true) == "d" && num("D", true) == "D" && num("dfh", true) == "d로" && num("dudghk", true) == "그대로" && num("ddudghk", true) == "d영화" && num("gWkfl", true) == "g짜리" && num("L", true) == "L" && num("day", true) == "day", "3d, 3D, 3d로, 3d영화, 500g짜리, 2L, 2day");
+            foreach (string w in new[] { "Q", "W", "E", "R", "T", "O" }) foreach (bool h in new[] { true, false }) Check(num(w, h) == "그대로", "숫자 뒤의 대문자 한 글자(3T)에서 오류가 안 남: " + w);
+
+            Console.WriteLine("== 앞 단어 같이 고치기, 짧은 영어 (v1.5.0) ==");
+            foreach (string w in new[] { "K", "S", "I", "k", "u", "smth", "mrng", "Thanx", "so" }) Check(ctx(w, false) == (w == "so" ? 0 : 1), "영어 앞의 말: " + Hangul.FromKeys(w) + " → " + w + " (so = 내 는 그대로)");
+            foreach (string w in new[] { "z", "g", "b", "n", "h", "m", "Z", "N", "dd", "ss" }) Check(ctx(w, false) == 0, "영어 앞이라도 한국어 채팅은 그대로: " + Hangul.FromKeys(w));
+            Check(back("to", new[] { 1 }) == 0 && back("for", new[] { 1 }) == 0 && back("So", new[] { 0 }) == 0 && back("For", new[] { 0 }) == 0 && back("so", new[] { 1 }) == 1, "want to 안녕, So 안녕 의 영어는 그대로");
+            foreach (string w in new[] { "ihop", "nasdaq", "thanx", "smth", "vlog", "fab", "FDA" }) Check(fl(w, true, -2) == w, "한국어를 치던 중의 영어: " + Hangul.FromKeys(w) + " → " + fl(w, true, -2));
+            // 채팅(ㅗㅜㅑ), 사람 이름·낱말(무현, 애차). 오타(ㅡ냥, 몯ㄴ, ㅕ친)는 드문 영어 이름을 살리려고 뺌
+            foreach (string w in new[] { "hni", "csms", "angus", "dock" }) Check(fl(w, true, -2) == "그대로", "한국어로 둠: " + Hangul.FromKeys(w) + " → " + fl(w, true, -2));
+            Check(dc.Ambiguous(K("go"), true) && !dc.Ambiguous(K("K"), true) && dc.Ambiguous(K("to"), false) && !dc.Ambiguous(K("rk"), false), "문장부호 건너: 해·to 는 그대로, ㅏ·rk 는 같이 고침");
+
+            Console.WriteLine("== 영어 + 라고·조사 (v1.5.0) ==");
+            // 큰 영어 단어장(words_en_more)에 있는 말 뒤의 조사를 안 나눠서 흔한 영어의 44% 뒤에서 라고·는·을 이 안 바뀌던 문제
+            foreach (string w in new[] { "years", "games", "trying", "loading", "apple", "claude", "Today", "With", "The", "for" }) foreach (bool h in new[] { false, true })
+                if (!h || w != "The") Check(fl(w + "fkrh", h, h ? -2 : 0) == w + "라고", w + "라고 " + (h ? "(한글 상태) " : "(영문 상태) ") + fl(w + "fkrh", h, h ? -2 : 0));
+            foreach (string[] w in new[] { new[] { "gamessms", "games는" }, new[] { "loadingdmf", "loading을" }, new[] { "appledlfkrh", "apple이라고" }, new[] { "steamdlfksms", "steam이라는" }, new[] { "lovefkrhgoTdj", "love라고했어" }, new[] { "hellofksmsrp", "hello라는게" } })
+                foreach (bool h in new[] { false, true }) Check(fl(w[0], h, 0) == w[1], "나눔: " + w[1] + " → " + fl(w[0], h, 0));
+            foreach (string w in new[] { "snich", "foo", "SKT" }) Check(fl(w + "fkrh", false, 1) == w + "라고", "목록에 없는 말 뒤: " + fl(w + "fkrh", false, 1));
+            foreach (string w in new[] { "no", "hi", "my" }) Check(fl(w + "fkrh", true, -2) == w + "라고", "한국어를 치던 중의 " + w + "라고: " + fl(w + "fkrh", true, -2));
+            foreach (string w in new[] { "해라고", "내라고", "말라고", "달라고", "이라고", "하라고", "뭐라고", "사라는" }) { bool u; string k = Hangul.ConvertText(w, out u); Check(fl(k, false, 0) == w && fl(k, true, -2) == "그대로", "한국어는 그대로: " + w + " → " + fl(k, false, 0) + ", " + fl(k, true, -2)); }
+            foreach (string w in new[] { "waphrqnxj", "anjwfkrh", "newark", "sandisk", "scaredy" }) Check(fl(w, w.Length > 7 && w[0] != 's', -2) == "그대로", "오타·영어는 안 나눔: " + w + " → " + fl(w, w.Length > 7 && w[0] != 's', -2));
+            var caps = new List<Stroke>(); foreach (char c in "NASA") caps.Add(new Stroke(char.ToLower(c), false, true)); caps.AddRange(K("fkrh"));
+            Check(dc.Decide(caps, false).Converted == "NASA라고" && dc.Decide(caps.GetRange(0, 4), false).Kind == ConvertKind.None, "Caps Lock 으로 친 NASA라고");
+            Check(Detector.AfterCode("라고") && Detector.AfterCode("에서") && Detector.AfterCode("로") && !Detector.AfterCode("해") && !Detector.AfterCode("나"), "gpt4 뒤에는 조사만");
+
+            Console.WriteLine("== 오타 때문에 막아 두었던 말 (v1.5.0) ==");
+            foreach (string w in new[] { "guys", "kids", "laws", "fans" }) foreach (string[] j in new[] { new[] { "sms", "는" }, new[] { "dmf", "을" }, new[] { "rk", "가" }, new[] { "fkrh", "라고" } })
+                foreach (bool h in new[] { false, true }) Check(fl(w + j[0], h, h ? -2 : 0) == w + j[1], w + j[1] + (h ? " (한글 상태) " : " (영문 상태) ") + fl(w + j[0], h, h ? -2 : 0));
+            foreach (string w in new[] { "wikileaks", "minsk", "saleh", "hayek", "neologisms", "gandy", "selkirk", "Falkirk" }) Check(fl(w, false, 0) == "그대로" && fl(w, false, 2) == "그대로", "이름은 안 나눔: " + w + " → " + fl(w, false, 0));
+            foreach (string w in new[] { "K", "I", "C", "A", "OO", "OOO", "Aiyah", "roadmap", "siri", "nfl", "rgb", "shi" }) Check(fl(w, true, -2) == w, "한글 상태의 " + w + " → " + fl(w, true, -2));
+            foreach (int fw in new[] { -2, 0, 2 }) { Decision one = dc.InFlow(dc.Decide(K("C"), true), K("C"), true, fw), oo = dc.InFlow(dc.Decide(K("OO"), true), K("OO"), true, fw); Check(one.Converted == "C" && one.SameMode == (fw < 0) && oo.Converted == "OO" && oo.SameMode, "비타민 C 먹어: 한국어를 치던 중이면 한글 상태 유지 (흐름 " + fw + ")"); }
+            Check(fl("OOOrl", true, -2) == "OOO기" && fl("OOsms", false, 0) == "OO는" && fl("OO", false, 0) == "그대로" && fl("Magadlfksms", false, 0) == "Maga이라는", "OOO기, OO는, Maga이라는: " + fl("OOOrl", true, -2) + " " + fl("OOsms", false, 0) + " " + fl("Magadlfksms", false, 0));
+            foreach (string w in new[] { "ㅗㅜㅑ", "ㅋ", "ㅎ", "ㅠ", "ㅜ", "ㅏ", "ㅇㅈ", "ㅋㅋㅋ", "ㅡㅡ", "히야", "그에게", "해민이" }) { bool u; string k = Hangul.ConvertText(w, out u); Check(fl(k, true, -2) == "그대로" && fl(k, true, 0) == "그대로", "한국어·채팅은 그대로: " + w + " → " + fl(k, true, 0)); }
+            foreach (string w in new[] { "Z", "G", "B", "N", "Q", "ZZZ", "BB" }) Check(fl(w, true, -2) == "그대로", "시프트를 덜 뗀 채팅·쌍자음은 그대로: " + w + " → " + fl(w, true, -2));
 
             Console.WriteLine("== 사전 단어 수 ==");
             Console.WriteLine("  영어 " + Words.English().Length + "개, 한국어 " + Words.Korean().Length + "개");
