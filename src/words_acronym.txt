@@ -65,3 +65,54 @@ primark sandisk scaredy cinemark grandaddy
 acl afk arp asm asp bgm bgp btn cdma cdn crl crm csp dao ddl dll drm dsl dsp dto dtp dvi edu etl gdb gpl gsm gtk hrm hsl hwp iam ico icu idl isp jdk jsp jvm kvm lck lru lsp lto lvm mcu mdm msi mtu ndk nfl ngo ntp odm orm osi otp pcm pdu pem pgp pwm rdb rdp scm scp sdn stl svm svn ttk ttl tty tvn utm uwp wto xen ytn shi
 # 흔한 영어·이름인데 한글로 읽으면 글자가 멀쩡한 말(goals = 해민) 중, 실제 한국어 글 260만 낱말에 한 번도 없는 것
 dish tory cody zhang shri woah cory quran sharma tutorials rican vivo rosen rossi ridley christy cosy smackdown siri thorne xiao chai tofu chatham situ aidan downey gogh soros toro antifa gigi tori enzo spelt gorman forsyth roadmap rotherham eyeshadow autos cochrane alam anand anfield todays vick enfield rosenthal goto rochdale aiden duval ajay citi cusp andi rowley zoey chechen chrissy cleo aldrich minsk saleh hayek marek tarek hollyoaks fendi gandy nandi gotti lendl wikileaks bokeh
+# - 를 붙인 것은 영문 상태에서 한글로 안 바꾸기만 하는 말 (v1.6.1): 같은 키의 한글을 영화·쇼핑·게임 후기 30만 줄에서 한 번도 안 쓴 영어 이름·줄임말. sns(눈)·xl(티)·fhd(롱) 처럼 한글로도 쓰는 말은 뺌
+-abaco -abadi -aban -abco -abdi -abdo -abdu -abdur -abend -abso -ahaha -ahahah -ahahaha -ahahahaha -ahehe -ahram -ahrens -ahri -ahsan -aicha -aico -aicpa
+-airi -airpark -aish -aishah -aisi -aitken -aitor -akagi -akai -akaka -akamai -akane -akari -akash -akasha -akeem -akela -aken -akerman -akram -akrotiri
+-alaba -alai -aland -alavi -alawi -alcala -alcan -alciato -alco -alcock -alcorn -aldwych -alecia -aleck -aleem -aleksei -aleksey -aleman -alen -alesha
+-alesia -alfaro -alfy -algy -alrdy -alshabaab -altan -altchek -alten -althorp -altis -altitud -altright -altro -alvi -amador -amagi -amala -amalek -amalfi
+-aman -amana -amant -amarna -amarnath -amaro -amash -amato -amaury -amazigh -amel -ament -amri -amrit -amro -amzn -anam -anansi -anant -ancle -andal -andando
+-andito -ando -andor -andri -andris -andrus -andry -anquan -anri -ansah -ansan -ansley -ansys -antal -anthro -antico -antisem -antman -antti -anzu -aoty
+-apapa -aparna -auch -audiencia -audley -augh -augus -aurel -aureus -auri -auris -auro -auroral -aussi -autofocus -autry -ayaka -ayam -ayan -ayana -aycock
+-aysha -ayyyy -cbgb -cbrn -chaco -chadha -chael -chah -chahal -chaka -chala -chama -chamcha -chana -chand -chandan -chando -chandos -chandu -chansey -chantel
+-charl -charnel -charnley -charo -charot -charu -chaska -chatman -chato -chaudhry -chavo -chawla -chay -chck -chdn -cheick -chek -cheka -chel -chela -chelan
+-chels -chelsey -chenab -chenango -chey -chldrn -chri -chrisman -christman -christo -christof -cian -cici -ciel -cien -cienfuegos -cigna -ciri -ciro -cism
+-cissp -cito -cjeu -clady -clarus -clasico -claudel -claudian -clausen -cleen -cleghorn -cleland -clementi -clep -cley -clwyd -cntent -cntrl -coady -coch
+-codman -coen -coens -coffman -cofield -coghlan -corben -cordis -cordy -corel -corley -corman -corne -cornel -corney -coro -corry -corsi -corti -cortney
+-corto -corus -corvo -cosco -cosi -cosn -coso -cosworth -cotham -coto -cottle -cotto -coty -cowb -cowpens -cpanel -cpap -cpsu -cuando -cuck -cucks -cufi
+-cusco -cush -cusick -cydia -cydney -dbacks -dhahran -dham -dhamaal -dhamal -dhan -dhana -dharna -diab -diamant -dich -dicken -didcot -diddley -dieback
+-diehl -diels -diemen -dien -dieu -difi -diggi -diggory -diggy -digi -diii -dirham -dirhams -dirksen -disana -discu -disha -disick -dism -disneyworld -disp
+-dissidia -ditka -dito -ditzy -divi -divo -djamel -dkeu -dman -dmso -doane -doco -docu -dogo -doral -doran -doren -dorey -dorfman -dorit -dorito -dorje
+-dorma -dorman -dorn -dornan -dorne -dorney -doro -dorris -dorrit -dosent -dosnt -dosu -dothan -dothttp -doty -doxy -dualshock -duan -duckduckgo -duckworth
+-duddy -dudebro -dudek -duffield -duffman -dugald -dugan -dural -durand -durch -duren -duri -durkan -dursley -dutty -dyan -dyck -dystocia -eban -ebel -ebsco
+-ehealth -ehrenreich -ehrman -eich -eichel -eidi -eidos -eish -eisley -eith -elana -elay -elen -eleusis -eley -elfman -elrod -elrufai -elsworth -eltham
+-emden -emeka -emerick -emesis -emrys -endian -endocytosis -endosperm -enduro -enfant -engi -engl -enlai -enright -enseignement -ensley -enso -ensor -envi
+-enviro -eoghan -eoty -epworth -euan -euch -eugh -eustis -eyal -fhsu -fiala -fick -fico -fiddy -fidei -fidi -fiel -fifi -fifpro -figo -fiqh -firenado -firma
+-firman -fishel -fivb -flaco -flakey -flatley -flato -flavian -flavus -fmd -fmri -foci -fock -foco -foden -fodmap -fodor -fofana -fogh -foran -fordham
+-forel -foreland -foren -forensi -forma -formwork -forney -foro -forti -fosdick -foshan -fowle -fptp -fucka -fucken -fuckfuckfuck -fudan -fuddy -fufu -fugu
+-furman -furney -furth -fusco -fusiform -futur -futuro -ghandi -ghanem -ghazi -ghori -ghosh -ghoshal -ghosn -gianfranco -gidley -gifu -giri -girish -gitls
+-gladbach -glados -glancy -glarus -glaucus -gldo -gleb -glenfiddich -glenfield -glentoran -gnabry -gnrh -goan -godley -godman -godsmack -goebel -goel -goffman
+-goforth -gog -goguryeo -gorbals -gorch -gordo -gordy -gorham -gori -gormley -gorn -goro -gorod -gorsuch -goryeo -gosforth -gosha -goshen -gotch -goten
+-gotha -goths -gotland -gottman -gotto -gozo -guangxi -guanxi -guay -gugu -gurdy -gurl -gurley -gurls -guro -gurps -guten -guth -guti -gutman -guttman
+-gyal -gyan -gyrus -nnamdi -qian -qiang -qiao -qith -quaid -qual -quals -quam -quan -quand -quando -quant -quanto -quel -quem -quen -quent -qutb -rhodey
+-rhodia -rhodri -rialto -rian -riau -richa -richfield -richland -richt -riddick -riek -rien -rienzi -rieu -righ -righthand -riri -risch -rish -riso -risto
+-rito -ritu -rizk -rndm -roadmaps -roald -roane -roark -roarke -rockcity -rockdale -roco -rodale -roddick -roden -rodham -rorke -rorty -rosco -roseland
+-roseman -rosenfeld -rosenfield -rosey -roshan -rosi -roskam -rossman -rosso -rossy -rostock -rostu -rosyth -rotfl -rothrock -rotman -rotorua -roty -rowman
+-rowyso -ruan -ruch -rucka -rudan -ruddock -rudi -rudisha -rudman -rudo -rueben -ruel -rufo -rugid -rusch -ruscha -rushworth -rusi -ruslan -rusney -russi
+-ruto -ryanair -shaanxi -shab -shabaab -shabana -shadi -shado -shafi -shahr -shai -shair -shakeel -shakey -shakti -shala -shalala -shama -shanahan -shand
+-shanley -shans -shant -shantosh -shanxi -shaqiri -sharjah -sharkey -sharleen -sharm -sharman -sharmeen -sharna -sharpay -shdnt -shekau -shel -shelagh
+-shels -shema -shenfield -shep -shey -shrm -shruti -sial -sian -siao -siapa -sich -siddha -siddiq -siddiqi -siddu -sideband -sidi -sidley -sido -siebel
+-sien -siena -siento -sifu -sigi -signa -sigur -siiiiiii -sirah -siraj -sirhan -sirisena -sirna -siro -sisco -sish -sisk -siskel -sisley -sisu -siti -sitka
+-sito -situs -sixpack -sjsu -skanx -skash -skeen -skeena -skeletor -slane -slaney -slaty -slfp -smackdo -smal -smale -smap -smark -smdh -smfh -smriti -snaith
+-sneek -sneha -soane -socha -soci -soco -sodo -sofi -sofyan -sorcha -sorel -soren -sorento -sori -sorley -sory -sotho -sotto -spandau -spanx -speight -speith
+-speke -spel -spen -spens -spey -spri -spxi -sucha -sucht -sucka -sudha -sudirman -suen -suey -suffield -sufjan -sugi -surah -suraj -suri -surman -surry
+-suru -sushant -susi -susman -suso -suspensory -sussman -sutlej -suzu -syco -syfy -syrah -syro -syrus -sysak -sysco -sytem -tbqh -thal -thala -tham -thana
+-thanatos -thapa -thay -theban -thebans -thei -thel -thelema -thema -themself -theodicy -theodor -theodosia -thorney -thornley -thoros -thorp -thotty -thown
+-thrissur -throwdown -thrus -thry -tiago -tianshan -tich -tico -tiddy -tifo -tifosi -tigh -tighty -tiguan -tirana -tirico -tiro -tisch -tissot -tivo -tiwi
+-tkam -tlsxhah -tlxhah -todman -toei -toray -torbay -torben -torey -torquay -torry -tosi -tosu -toti -totoro -totti -totty -toty -towle -townend -townland
+-townley -townshend -tpab -tuam -tuatha -tuchel -tuco -tudo -tuffy -turan -turandot -turco -turi -turkana -turley -turnd -turndown -turne -turney -turnt
+-turo -turturro -turvy -tuttle -tutto -tuzla -tyagi -tyco -tyran -tyreke -tyrian -tyro -tyrod -tyrus -tyvm -vian -viana -vici -vicia -vico -vidhan -vidi
+-vidia -vidor -vidyalaya -vieja -viel -viens -vigna -vigo -viren -viridian -virtu -virtua -virtus -viru -vishal -visi -visigoths -vith -vitor -vivir -vlado
+-vldl -vmworld -vneck -vneu -voddy -vorm -voto -votto -voty -vudu -vyvyan -wben -whacha -whalen -whaley -whap -whatley -whay -wheb -whelan -whelans -whoah
+-whovian -whovians -wickens -wideman -widodo -wiel -wieland -wien -wiens -wifl -wightman -wigley -wirch -wirth -wiseman -witha -witho -witney -wlan -wldnt
+-wlll -wnci -woden -worke -worland -worldy -worley -wormald -worsley -wortham -worthen -wortley -wurm -wusb -wuxi -wyandanch -wyck -wyden -xiamen -xlvi
+-xlviii -xmen -xoxo -xoxoxoxo -xoxoxoxoxoxoxo -zbrush -zhan -zhen -ziam -zico -zidane -ziddi -ziti -zito -zoran -zoro -zosia -zuck -zuri -zuzu

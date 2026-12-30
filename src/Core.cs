@@ -480,6 +480,8 @@ namespace HanEngAuto
         readonly HashSet<string> CapsAcronyms = new HashSet<string>();
         /// <summary>약어 목록으로만 들어온 말: 뒤에 s·ed 를 붙여 보지 않음 (gsm + s = ㅎ는)</summary>
         readonly HashSet<string> NoSuffix = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>한글로 바꾸면 아무도 안 쓰는 말이 되는 영어 (목록에 - 를 붙여 적은 것): gog = 햏, digi = 야햐. 영문 상태에서 그대로 두기만 하고 영어 단어로 치지는 않음</summary>
+        readonly HashSet<string> NotKorean = new HashSet<string>();
         /// <summary>한국어 문장에 섞어 쓰는 흔한 약어 (목록에 + 를 붙여 적은 것): cg = ㅊㅎ, tv = ㅅㅍ, gta = ㅎㅅㅁ. 뒤에 어떤 한국어가 붙어도 나눔 (sf영화, cg때문에)</summary>
         readonly HashSet<string> Mixers = new HashSet<string>();
         /// <summary>영어 뒤에 붙여 쓰는 한국어 낱말 (파일, 계정, 버전)</summary>
@@ -505,6 +507,7 @@ namespace HanEngAuto
             // 약어는 영어 철자 통계(flow)를 흐리지 않게 그 뒤에 넣음
             foreach (string line in acronyms)
             {
+                if (line[0] == '-') { NotKorean.Add(line.Substring(1)); continue; }
                 string a = line.TrimStart('+');
                 if (a != line) Mixers.Add(a);
                 if (char.IsUpper(a[0])) CapsAcronyms.Add(a.ToLowerInvariant()); else { if (English.Add(a)) NoSuffix.Add(a); SureEnglish.Add(a); }
@@ -670,6 +673,18 @@ namespace HanEngAuto
             return false;
         }
 
+        /// <summary>띄어쓰기 없이 붙여 쓴 영어 단어 둘 이상인지 (wutheringwaves, leagueoflegends). 약어 조각은 안 셈: decideddl라는 = decide + ddl</summary>
+        bool Joined(string p)
+        {
+            if (p.Length < 8) return false;
+            var ok = new bool[p.Length + 1];   // ok[i]: 앞의 i 글자가 영어 단어들로 딱 나뉨
+            ok[0] = true;
+            for (int end = 2; end <= p.Length; end++)
+                for (int from = 0; from <= end - 2 && !ok[end]; from++)
+                    ok[end] = ok[from] && end - from < p.Length && (end - from > 2 ? IsEnglishWord(p.Substring(from, end - from)) && !NoSuffix.Contains(p.Substring(from, end - from)) : p.Substring(from, 2) == "of");
+            return ok[p.Length];
+        }
+
         /// <summary>영문 상태로 친 말이 영어인지: 활용형으로만 영어인 말(thans, gowns)은 한국어 단어장(소문, 해준)이 먼저</summary>
         bool TypedEnglish(string lower, string han) { return English.Contains(lower) || !Korean.Contains(han) && IsEnglishWord(lower); }
 
@@ -712,7 +727,7 @@ namespace HanEngAuto
             foreach (var k in keys) if (k.Caps) return false;
             string lower = EnglishText(keys).ToLowerInvariant();
             if (EnglishShift(keys) && IsEnglishWord(lower) || Acronym(keys, lower, Hangul.Compose(keys))) return false;   // So, For, God, SNS
-            if (Ignore.Contains(lower) || SessionIgnore.Contains(lower) || ForceEnglish.Contains(lower) || Terminal && Commands.Contains(lower)) return false;
+            if (Ignore.Contains(lower) || SessionIgnore.Contains(lower) || ForceEnglish.Contains(lower) || NotKorean.Contains(lower) || Terminal && Commands.Contains(lower)) return false;
             List<Syllable> syl = Hangul.Compose(keys);
             // ㅋㅋ ㅠㅠ ㅜㅜ ㅎㅎㅎ + 한국어 (gg 는 게임에서 영어로 많이 써서 세 번부터)
             if (RunAtEnd(lower) == lower.Length && "zgbn".IndexOf(lower[0]) >= 0 && lower.Length >= (lower[0] == 'g' ? 3 : 2)) return true;
@@ -1326,7 +1341,8 @@ namespace HanEngAuto
                 bool circles = Circles(shownHead) && AllCommon(tsyl);   // OOO기, OO는
                 bool known = circles || mixer || noun != "" && Pairs.Contains(p + noun) || unit && Units.Contains(p);
                 if (!known && (unit || split < 2)) continue;   // 영어는 2글자 이상
-                if (p == "sns" && plain && WrongJosa(Hangul.Compose(Part(keys, 0, split)), josa)) known = true;   // sns 는 눈과 겹쳐서 단어 목록에 없음
+                if (p == "sns" && (plain && WrongJosa(Hangul.Compose(Part(keys, 0, split)), josa) || josa[0] == '라' && Quote(josa))) known = true;   // sns 는 눈과 겹쳐서 단어 목록에 없음. 눈라고 는 틀린 말(눈이라고)
+                if (josa.Length > 1 && Joined(p) && !AllCommon(Hangul.Compose(Part(keys, 0, split)))) known = true;   // wutheringwaves하지마. 밋밋했지만(alt+alt+got)은 한국어
                 // 대문자가 뒤쪽에만 있으면 영어가 아니라 쌍받침을 친 한국어 (쳤다 = cuTek → cuT다, 했을 = goTdmf → goT을 이던 문제)
                 if (shownHead != p && shownHead != p.ToUpperInvariant() && shownHead.Substring(1) != p.Substring(1)
                     && split < 5 && !EnglishShift(Part(keys, 0, split))) continue;   // iPhone은, GitHub에 는 나눔
@@ -1411,7 +1427,7 @@ namespace HanEngAuto
                 if (laughOnly || Level > 0 && ChatCore(keys, lower, out from, out to) && (KoreanCore(keys, lower, from, to, out han) || from >= 3 && KoreanCore(keys, lower, from - 1, to, out han)))   // 뒤쪽: ㅎㅎ해요 처럼 웃음과 첫소리가 같은 말
                     return new Decision { Kind = ConvertKind.ToHangul, Converted = han, Original = eng, DisplayedLength = keys.Count, KeyString = lower };
                 if (mixed != null) return mixed;
-                if (!IsValidKorean(syl)) return none;
+                if (!IsValidKorean(syl) || NotKorean.Contains(lower)) return none;
                 if (Level < 2 && !Korean.Contains(han) && EnglishScore(lower) > (EnglishShift(keys) ? CapitalKeep : EnglishKeep)) return none;   // 목록에 없는 이름·신조어 (shanti = 노무샤)
                 return new Decision
                 {

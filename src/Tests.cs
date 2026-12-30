@@ -412,7 +412,7 @@ namespace HanEngAuto
             foreach (string w in new[] { "해ㅠ", "내ㅜ", "개ㅡ", "ㅇㅁㅇ", "ㅜㅁㅜ", "ㅈㅁㄴ", "ㄴ내", "ㅊㄴㅍ", "재가", "신", "눈" }) { bool u; string k = Hangul.ConvertText(w, out u); if (w != "ㅈㅁㄴ") Decide(dc, k, true, ConvertKind.None, null); }
             foreach (string w in new[] { "뭔", "뭘", "평", "봇", "팁", "넷" }) Decide(dc, Hangul.ToKeys(w), false, ConvertKind.ToHangul, w);
             var koSet = new HashSet<string>(); foreach (string w in Words.Korean()) koSet.Add(Hangul.ToKeys(w).ToLowerInvariant());
-            foreach (string entry in Words.Acronyms()) { string a = entry.TrimStart('+'); Check(char.IsUpper(a[0]) || a == "dna" || !koSet.Contains(a), "약어와 한국어 단어장이 겹침: " + a); }
+            foreach (string entry in Words.Acronyms()) if (entry[0] != '-') { string a = entry.TrimStart('+'); Check(char.IsUpper(a[0]) || a == "dna" || !koSet.Contains(a), "약어와 한국어 단어장이 겹침: " + a); }
 
             Console.WriteLine("== 명령어 창 (v1.5.0) ==");
             var dterm = Words.NewDetector();
@@ -512,6 +512,12 @@ namespace HanEngAuto
             foreach (string w in new[] { "Geo", "Neo", "Jane", "Hahaha", "Then", "comm", "qualcomm" }) Check(fl(w, false, 0) == "그대로", "영문 상태에서 그대로: " + w + " → " + fl(w, false, 0));
             foreach (string w in new[] { "anjGO", "ajrdjD", "Rudy", "roz", "aksemfeksrlg", "dlTRjems", "Ehsms" }) Check(fl(w, true, 0) == "그대로", "한글 상태에서 그대로: " + Hangul.FromKeys(w) + " → " + fl(w, true, 0));
             Check(back("SNS", new[] { 0 }) == 0 && back("sns", new[] { 0 }) == 1, "SNS 맞팔 의 SNS 는 눈으로 안 바꿈");
+
+            Console.WriteLine("== 한글과 키가 겹치는 영어 (v1.6.1) ==");
+            foreach (string[] w in new[] { new[] { "snsfkrh", "sns라고" }, new[] { "snsfksms", "sns라는" }, new[] { "snsdlfkrh", "눈이라고" }, new[] { "sns", "눈" }, new[] { "snsdptj", "눈에서" }, new[] { "wutheringwavesgkwlak", "wutheringwaves하지마" },
+                                           new[] { "leagueoflegendsgkwk", "leagueoflegends하자" }, new[] { "decideddlfksms", "decided이라는" }, new[] { "altaltgoTwlaks", "밋밋했지만" }, new[] { "xl", "티" } })
+                Check(fl(w[0], false, 0) == w[1], "영문 상태의 " + w[1] + " → " + fl(w[0], false, 0));
+            foreach (string w in new[] { "gog", "digi", "rndm" }) Check(fl(w, false, 0) == "그대로" && back(w, new[] { 0 }) == 0, "영문 상태에서 그대로: " + w + " → " + fl(w, false, 0));
 
             Console.WriteLine("== 사전 단어 수 ==");
             Console.WriteLine("  영어 " + Words.English().Length + "개, 한국어 " + Words.Korean().Length + "개");
