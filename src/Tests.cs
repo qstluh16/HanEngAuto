@@ -485,6 +485,34 @@ namespace HanEngAuto
             foreach (string w in new[] { "ㅗㅜㅑ", "ㅋ", "ㅎ", "ㅠ", "ㅜ", "ㅏ", "ㅇㅈ", "ㅋㅋㅋ", "ㅡㅡ", "히야", "그에게", "해민이" }) { bool u; string k = Hangul.ConvertText(w, out u); Check(fl(k, true, -2) == "그대로" && fl(k, true, 0) == "그대로", "한국어·채팅은 그대로: " + w + " → " + fl(k, true, 0)); }
             foreach (string w in new[] { "Z", "G", "B", "N", "Q", "ZZZ", "BB" }) Check(fl(w, true, -2) == "그대로", "시프트를 덜 뗀 채팅·쌍자음은 그대로: " + w + " → " + fl(w, true, -2));
 
+            Console.WriteLine("== 숫자를 낀 말 (v1.6.0) ==");
+            // "tlwms2dml" → 조각(시즌+2, 의)으로 나눠서 판단. 마지막 조각 뒤의 숫자는 결과에 안 들어감
+            Func<string, bool, string> pc = (t, h) =>
+            {
+                var l = new List<Detector.Piece>();
+                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(t, "([A-Za-z]+)([0-9~^]*)")) l.Add(new Detector.Piece { Keys = K(m.Groups[1].Value), Tail = m.Groups[2].Value });
+                Decision r = dc.DecidePieces(l, h);
+                return r.Kind == ConvertKind.None ? "그대로" : r.Converted;
+            };
+            foreach (string[] w in new[] { new[] { "tlwms2dml", "시즌2의" }, new[] { "quf5ro", "별5개" }, new[] { "wp1ghl", "제1회" }, new[] { "vudwja10wja1", "평점10점" }, new[] { "dydfid16gb", "용량16gb" }, new[] { "win7fkrh", "그대로" }, new[] { "tlwms2hello", "그대로" } })
+                Check(pc(w[0], false) == w[1], "영문 상태 " + w[0] + " → " + pc(w[0], false));
+            foreach (string[] w in new[] { new[] { "a4dydwl", "a4용지" }, new[] { "ps4fh", "ps4로" }, new[] { "gta5rk", "gta5가" }, new[] { "s24", "s" }, new[] { "anrp10kg", "무게10kg" }, new[] { "KBS1dp", "KBS1에" }, new[] { "T1rk", "T1가" } })
+                Check(pc(w[0], true) == w[1], "한글 상태 " + w[0] + " → " + pc(w[0], true));
+            // ㅇ0ㅇ ㅡ3ㅡ ㅅ1발 ㅁ1친 ㅋㅋ2점 시즌2의 별5개ㅋ ㅂ2 ㅅ8
+            foreach (string w in new[] { "d0d", "m3m", "t1qkf", "a1cls", "zz2wja", "tlwms2dml", "quf5roz", "q2", "t8" }) Check(pc(w, true) == "그대로", "한글 상태에서 그대로: " + w + " → " + pc(w, true));
+            Func<string, string> code = t => { Decision r = dc.DecideAfterCode(K(t)); return r.Kind == ConvertKind.None ? "그대로" : r.Converted; };
+            Check(code("fkrh") == "라고" && code("dydwl") == "용지" && code("sk") == "그대로" && code("ray") == "그대로" && code("cmd") == "그대로", "gpt4라고, a4용지, abc12sk, v2ray");
+
+            Console.WriteLine("== 대문자와 붙여 쓴 말 (v1.6.0) ==");
+            foreach (string[] w in new[] { new[] { "Mckddlssp", "M창인네" }, new[] { "Mckd", "M창" }, new[] { "Xrkxdms", "X같은" }, new[] { "Drmq", "D급" }, new[] { "Sfkdls", "S라인" }, new[] { "ABgud", "AB형" }, new[] { "FBIsi", "FBI냐" }, new[] { "zpdlqmfTVdptj", "케이블TV에서" },
+                                           new[] { "rhwjsRPG", "고전RPG" }, new[] { "rpdlacgfh", "게임cg로" }, new[] { "snssms", "sns는" }, new[] { "Hahfkrh", "Hah라고" }, new[] { "Then", "Then" }, new[] { "Work", "Work" }, new[] { "SV", "SV" }, new[] { "tvekzb", "tv다큐" } })
+                Check(fl(w[0], true, -2) == w[1], "한글 상태의 " + w[1] + " → " + fl(w[0], true, -2));
+            foreach (string[] w in new[] { new[] { "Xrkxdms", "X같은" }, new[] { "zpdlqmfTVdptj", "케이블TV에서" }, new[] { "ABgud", "AB형" }, new[] { "skamm", "남ㅡㅡ" } }) Check(fl(w[0], false, 0) == w[1], "영문 상태의 " + w[1] + " → " + fl(w[0], false, 0));
+            // 이름은 그대로: Geo → G대, Hahaha → H모모. 뭐해? 를 치다 Shift 를 일찍 누른 것, 껴요, 개ㅋ, 만들다니ㅎ
+            foreach (string w in new[] { "Geo", "Neo", "Jane", "Hahaha", "Then", "comm", "qualcomm" }) Check(fl(w, false, 0) == "그대로", "영문 상태에서 그대로: " + w + " → " + fl(w, false, 0));
+            foreach (string w in new[] { "anjGO", "ajrdjD", "Rudy", "roz", "aksemfeksrlg", "dlTRjems", "Ehsms" }) Check(fl(w, true, 0) == "그대로", "한글 상태에서 그대로: " + Hangul.FromKeys(w) + " → " + fl(w, true, 0));
+            Check(back("SNS", new[] { 0 }) == 0 && back("sns", new[] { 0 }) == 1, "SNS 맞팔 의 SNS 는 눈으로 안 바꿈");
+
             Console.WriteLine("== 사전 단어 수 ==");
             Console.WriteLine("  영어 " + Words.English().Length + "개, 한국어 " + Words.Korean().Length + "개");
 

@@ -14,20 +14,24 @@ namespace HanEngAuto
         const int Home = 0, Words = 3, Game = 6;
 
         readonly TrayApp app;
-        readonly float k;          // 화면 배율 (DPI / 96)
-        readonly int rowW;         // 한 줄의 너비
+        float k;                   // 화면 배율 (DPI / 96)
+        int rowW;                  // 한 줄의 너비
         readonly bool dark;        // 이 창을 만들 때의 색
         public int CurrentPage;
 
         // 글꼴은 창이 뜬 모니터의 배율에 맞춰 픽셀 단위로 만듦 (모니터마다 배율이 달라도 글자가 칸에 맞음)
-        readonly Font fBase, fBold, fSmall, fTitle, fState, fInput;
+        Font fBase, fBold, fSmall, fTitle, fState, fInput;
+        List<Action> sizes;   // 지금 만들고 있는 페이지의 Page.Sizes
+        void Sized(Action a) { sizes.Add(a); a(); }
+        Action fitNav;
         readonly ToolTip tip = new ToolTip { InitialDelay = 150, ReshowDelay = 50, AutoPopDelay = 30000 };
         readonly List<Page> pages = new List<Page>();
         readonly List<Btn> navs = new List<Btn>();
 
-        Toggle tMaster, tConvert, tTail, tCaps, tKeep, tStartup, tAdmin, tCloseTray, tLearn, tHideIdle, tHideTyping, tAc, tFs, tRecheck, tCapsTimer, tCapsHangul, tWinGames;
+        Toggle tMaster, tConvert, tCaps, tKeep, tStartup, tAdmin, tCloseTray, tLearn, tHideIdle, tHideTyping, tAc, tFs, tCapsTimer, tCapsHangul, tWinGames;
         Picker cbLevel, cbImeGuard, cbCaretMark, cbTheme, cbPreview, cbNotify;
         NumBox numLearn, numIdle, numCaps;
+        readonly Dictionary<int, Toggle> tKeys = new Dictionary<int, Toggle>();   // 단축키 켜고 끄기 (번호는 Settings.UndoKey 등)
         KeyList klUndo, klConvert, klSel, klTrigger, klCancel, klPunct;
         Panel stateCard, guardCard;
         string guardTitle = "", guardText = "", guardDiag = "";
@@ -62,83 +66,121 @@ namespace HanEngAuto
             k = Dpi.ScaleAt(at);
             Theme.Use(app.S.ThemeMode);
             dark = Theme.Dark;
-            fBase = PxFont(10.5f); fBold = PxFont(10.5f, FontStyle.Bold); fSmall = PxFont(9.5f);
-            fTitle = PxFont(16f, FontStyle.Bold); fState = PxFont(14f, FontStyle.Bold); fInput = PxFont(11.5f);
-
             AutoScaleMode = AutoScaleMode.None;   // 모든 크기를 S() 로 직접 확대
+            MakeFonts();
             Text = AppInfo.Title;
-            Font = fBase;
             BackColor = Theme.Bg;
             ForeColor = Theme.Ink;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
             StartPosition = FormStartPosition.Manual;
             // 화면이 작으면(저해상도 노트북 등) 화면 안에 맞춤. 넘치는 내용은 페이지마다 스크롤
             Size frame = SizeFromClientSize(Size.Empty);
-            ClientSize = new Size(Math.Min(S(820), wa.Width - frame.Width), Math.Min(S(620), wa.Height - frame.Height));
+            Limit(wa);
+            var want = new Size(Math.Min(S(app.S.WinW), wa.Width - frame.Width), Math.Min(S(app.S.WinH), wa.Height - frame.Height));
+            ClientSize = want;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            int side = S(176);
-            rowW = ClientSize.Width - side - S(26) * 2;
-            BuildNav(side);
+            SetRowW();
+            BuildNav();
             foreach (Func<Page> build in new Func<Page>[] { BuildHome, BuildConvert, BuildHotkeys, BuildWords, BuildDisplay, BuildMouse, BuildGame, BuildGeneral })
             {
+                sizes = new List<Action>();
                 Page p = build();
-                p.Bounds = new Rectangle(side, 0, ClientSize.Width - side, ClientSize.Height);
+                p.Sizes = sizes;
+                // 맨 아래 여백은 빈 칸으로. Page 의 Padding 으로 주면 FlowLayoutPanel 이 스크롤 길이에서 빼먹어서 맨 아래 줄이 잘림
+                var end = new Control { Margin = Padding.Empty };
+                Sized(() => end.Size = new Size(1, S(24)));
+                p.Controls.Add(end);
+                Sized(() => p.Bounds = new Rectangle(S(Side), 0, ClientSize.Width - S(Side), ClientSize.Height));
                 pages.Add(p);
                 Controls.Add(p);
             }
             Location = Dpi.Place(wa, Size, topLeft);
             Theme.Title(this);
+            // 테두리 두께가 주 모니터 배율로 계산되므로, 창이 만들어진 뒤 안쪽 크기를 정확히 맞춤 (안 맞추면 기억한 크기보다 조금씩 커짐)
+            IntPtr created = Handle;
+            Size += want - ClientSize;
 
             LoadValues();
             SelectPage(Math.Max(0, Math.Min(page, pages.Count - 1)));
         }
 
-        /// <summary>
-        /// 배율이 다른 모니터로 옮기면 그 배율로 다시 만들어서 띄움 (같은 탭, 같은 자리).
-        /// 끌어서 옮기는 중이면 놓을 때까지 기다렸다가 놓은 자리에 다시 만듦
-        /// (전에는 경계를 넘는 순간 다시 만들면서 그 모니터 가운데로 옮겨 가 '순간이동'했음)
-        /// </summary>
+        const int Side = 176;   // 왼쪽 메뉴의 너비
+
+        void MakeFonts()
+        {
+            fBase = PxFont(10.5f); fBold = PxFont(10.5f, FontStyle.Bold); fSmall = PxFont(9.5f);
+            fTitle = PxFont(16f, FontStyle.Bold); fState = PxFont(14f, FontStyle.Bold); fInput = PxFont(11.5f);
+            Font = fBase;
+        }
+        Font[] Fonts { get { return new[] { fBase, fBold, fSmall, fTitle, fState, fInput }; } }
+
+        /// <summary>더 줄일 수 없는 창 크기</summary>
+        void Limit(Rectangle wa)
+        {
+            Size min = SizeFromClientSize(new Size(S(660), S(420)));
+            MinimumSize = new Size(Math.Min(min.Width, wa.Width), Math.Min(min.Height, wa.Height));
+        }
+
+        // 아주 넓은 창에서는 줄이 너무 길어지지 않게 960 까지만
+        void SetRowW() { rowW = Math.Min(S(960), ClientSize.Width - S(Side) - S(26) * 2); }
+
+        /// <summary>지금 창 크기와 배율에 맞춰 안의 크기를 다시 정함</summary>
+        /// <param name="all">안 보이는 페이지도 바로 (배율이 바뀌면 글꼴도 바뀌므로). 아니면 그 페이지를 열 때 (창 크기를 끄는 동안 가볍게)</param>
+        void Arrange(bool all)
+        {
+            SetRowW();
+            fitNav();
+            foreach (Page p in pages) if (all || p.Visible) p.Fit(); else p.Stale = true;
+        }
+
+        protected override void OnClientSizeChanged(EventArgs e)
+        {
+            base.OnClientSizeChanged(e);
+            // 닫히는 중에도 크기가 0 으로 바뀌는데, 그때는 글꼴이 이미 없음
+            if (pages.Count == PageNames.Length && !Disposing && WindowState != FormWindowState.Minimized) Arrange(false);
+        }
+
         protected override void WndProc(ref Message m)
         {
             switch (m.Msg)
             {
-                case 0x0231: /*WM_ENTERSIZEMOVE*/ moving = true; break;
+                case 0x0231: /*WM_ENTERSIZEMOVE*/ sizeBefore = ClientSize; scaleBefore = k; break;
                 case 0x0232: /*WM_EXITSIZEMOVE*/
-                    moving = false;
-                    if (dpiPending && !reopening)
+                    // 끌어서 바꾼 크기를 기억함 (모니터를 옮겨서 배율만 바뀐 것은 빼고)
+                    if (WindowState == FormWindowState.Normal && k == scaleBefore && ClientSize != sizeBefore)
                     {
-                        dpiPending = false;
-                        // 끄는 도중 원래 모니터로 되돌아왔으면 다시 만들 필요 없음
-                        Rectangle b = Bounds;
-                        if (Math.Abs(Dpi.ScaleAt(new Point(b.Left + b.Width / 2, b.Top + b.Height / 2)) - k) > 0.01f) Reopen(b);
+                        app.S.WinW = (int)Math.Round(ClientSize.Width / k);
+                        app.S.WinH = (int)Math.Round(ClientSize.Height / k);
+                        Save();
                     }
                     break;
                 case 0x02E0: /*WM_DPICHANGED*/
-                    if (reopening) return;
-                    if (moving) { dpiPending = true; return; }   // 끄는 동안은 크기를 그대로 두고 따라오게 함
-                    Reopen(((Native.RECT)Marshal.PtrToStructure(m.LParam, typeof(Native.RECT))).ToRectangle());
+                    // 배율이 다른 모니터로 옮김: 창은 그대로 두고 안의 크기만 바꿈 (전에는 창을 새로 만들어서 새로고침되는 것처럼 보였음)
+                    Font[] old = Fonts;
+                    float ratio = 1 / k;
+                    int scroll = -pages[CurrentPage].AutoScrollPosition.Y;
+                    Dpi.Change(this, m, delegate (float to) { k = to; MinimumSize = Size.Empty; MakeFonts(); }, delegate
+                    {
+                        Arrange(true);
+                        Limit(Screen.FromControl(this).WorkingArea);
+                        pages[CurrentPage].AutoScrollPosition = new Point(0, (int)(scroll * ratio * k));
+                    });
+                    foreach (Font f in old) f.Dispose();
                     return;
             }
             base.WndProc(ref m);
             if (m.Msg == 0x001A /*WM_SETTINGCHANGE*/ && ActiveForm == this) CheckTheme();
         }
-        bool reopening, moving, dpiPending;
-
-        void Reopen(Rectangle r)
-        {
-            reopening = true;
-            var center = new Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
-            var topLeft = r.Location;
-            int page = CurrentPage;
-            BeginInvoke((MethodInvoker)delegate { app.ReopenWindow(page, center, topLeft); });
-        }
+        Size sizeBefore;
+        float scaleBefore;
+        bool reopening;
 
         // 윈도우의 밝게/어둡게가 바뀌면 그 색으로 다시 만듦. 다른 창을 쓰는 중이면 이 창으로 돌아왔을 때 (창이 앞으로 튀어나오지 않게)
         void CheckTheme()
         {
-            if (!reopening && WindowState == FormWindowState.Normal && Theme.WantDark(app.S.ThemeMode) != dark) Reopen(Bounds);
+            if (reopening || WindowState == FormWindowState.Minimized || Theme.WantDark(app.S.ThemeMode) == dark) return;
+            reopening = true;
+            BeginInvoke((MethodInvoker)delegate { app.ReopenWindow(CurrentPage); });
         }
         protected override void OnActivated(EventArgs e) { base.OnActivated(e); CheckTheme(); }
 
@@ -146,7 +188,7 @@ namespace HanEngAuto
         {
             base.OnFormClosed(e);
             tip.Dispose();
-            foreach (Font f in new[] { fBase, fBold, fSmall, fTitle, fState, fInput }) f.Dispose();
+            foreach (Font f in Fonts) f.Dispose();
         }
 
         void LoadValues()
@@ -154,7 +196,6 @@ namespace HanEngAuto
             loading = true;
             Settings s = app.S;
             tConvert.Set(s.AutoConvert);
-            tTail.Set(s.TailIgnore);
             cbNotify.SelectedIndex = s.Notify;
             tCaps.Set(s.CapsAuto);
             tCapsTimer.Set(s.CapsTimer);
@@ -164,6 +205,7 @@ namespace HanEngAuto
             tStartup.Set(TrayApp.IsStartup());
             tAdmin.Set(s.RunAsAdmin);
             tCloseTray.Set(s.CloseToTray);
+            foreach (var t in tKeys) t.Value.Set(s.KeyOn(t.Key));
             klUndo.Keys = s.UndoKeys;
             klConvert.Keys = s.ConvertKeys;
             klSel.Keys = s.SelKeys;
@@ -174,7 +216,6 @@ namespace HanEngAuto
             cbImeGuard.SelectedIndex = s.ImeGuard;
             cbCaretMark.SelectedIndex = Array.IndexOf(Marks.Ids, s.CaretMark);
             cbTheme.SelectedIndex = s.ThemeMode;
-            tRecheck.Set(s.Recheck);
             cbPreview.SelectedIndex = s.Preview;
             tLearn.Set(s.LearnUndo);
             numLearn.Value = s.LearnCount;
@@ -194,20 +235,30 @@ namespace HanEngAuto
         // 창을 닫으면 창만 해제되고 프로그램은 트레이에서 계속 동작 (메모리 절약)
 
         // ── 왼쪽 메뉴 ──
-        void BuildNav(int side)
+        void BuildNav()
         {
-            var nav = new Panel { Size = new Size(side, ClientSize.Height), BackColor = Theme.Side };
-            int h = S(40), y = S(12);
+            var nav = new Panel { BackColor = Theme.Side };
             for (int i = 0; i < PageNames.Length; i++)
             {
                 int idx = i;
-                bool last = i == PageNames.Length - 1;   // '일반'은 맨 아래
-                var b = new Btn(PageNames[i], fBase, Look.Nav) { Bounds = new Rectangle(S(8), last ? Math.Max(y, ClientSize.Height - h - S(12)) : y, side - S(16), h) };
+                var b = new Btn(PageNames[i], fBase, Look.Nav);
                 b.Click += delegate { SelectPage(idx); };
                 nav.Controls.Add(b);
                 navs.Add(b);
-                y += h + S(2);
             }
+            fitNav = () =>
+            {
+                nav.Size = new Size(S(Side), ClientSize.Height);
+                int h = S(40), y = S(12);
+                foreach (Btn b in navs)
+                {
+                    if (b == navs[navs.Count - 1]) y = Math.Max(y, ClientSize.Height - h - S(12));   // '일반'은 맨 아래
+                    b.Font = fBase;
+                    b.Bounds = new Rectangle(S(8), y, S(Side) - S(16), h);
+                    y += h + S(2);
+                }
+            };
+            fitNav();
             Controls.Add(nav);
         }
 
@@ -215,7 +266,10 @@ namespace HanEngAuto
         {
             CurrentPage = idx;
             using (Dpi.PerMonitor())   // 이 페이지의 컨트롤들이 처음 만들어질 때도 모니터별 배율로
+            {
+                if (pages[idx].Stale) pages[idx].Fit();
                 for (int i = 0; i < pages.Count; i++) pages[i].Visible = i == idx;
+            }
             for (int i = 0; i < navs.Count; i++) navs[i].Selected = i == idx;
             RefreshAll();
         }
@@ -223,25 +277,28 @@ namespace HanEngAuto
         // ── 페이지 부품 ──
         Page NewPage(string title)
         {
-            var p = new Page { Padding = new Padding(S(26), S(18), 0, S(24)) };
-            Text1(p, title, fTitle, Theme.Ink, 0, 8);
+            var p = new Page();
+            Sized(() => p.Padding = new Padding(S(26), 0, 0, 0));
+            Text1(p, title, () => fTitle, Theme.Ink, 18, 8);
             return p;
         }
 
-        Label Text1(Control parent, string text, Font f, Color c, int top = 0, int bottom = 0)
+        Label Text1(Control parent, string text, Func<Font> f, Color c, int top = 0, int bottom = 0)
         {
-            var l = new PlainText { Text = text, Font = f, ForeColor = c, AutoSize = true, MaximumSize = new Size(rowW, 0), Margin = new Padding(0, S(top), 0, S(bottom)), Padding = Padding.Empty, UseMnemonic = false };
+            var l = new PlainText { Text = text, ForeColor = c, AutoSize = true, Padding = Padding.Empty, UseMnemonic = false };
+            Sized(() => { l.Font = f(); l.MaximumSize = new Size(rowW, 0); l.Margin = new Padding(0, S(top), 0, S(bottom)); });
             parent.Controls.Add(l);
             return l;
         }
 
-        void Heading(Page p, string text) { Text1(p, text, fBold, Theme.Sub, 22, 2); }
+        void Heading(Page p, string text) { Text1(p, text, () => fBold, Theme.Sub, 22, 2); }
 
         /// <summary>? 버튼: 마우스를 올리거나 누르면 자세한 설명</summary>
         Btn Hint(string text)
         {
             if (text == null) return null;
             var b = new Btn("?", fSmall, Look.Hint);
+            Sized(() => b.Font = fSmall);
             // 길면 두세 줄로 (도구 설명은 저절로 줄을 바꾸지 않음)
             var sb = new System.Text.StringBuilder();
             int col = 0;
@@ -261,12 +318,13 @@ namespace HanEngAuto
 
         RowPanel Row(Control p, string title, string desc, string hint, Control right, bool sub = false)
         {
-            var r = new RowPanel(title, desc, Hint(hint), right, null, fBold, fSmall, rowW, sub ? S(18) : 0);
+            var r = new RowPanel(title, desc, Hint(hint), right, null);
+            Sized(() => r.Fit(fBold, fSmall, rowW, sub ? S(18) : 0));
             p.Controls.Add(r);
             return r;
         }
 
-        Toggle NewToggle() { return new Toggle { Size = new Size(S(42), S(24)) }; }
+        Toggle NewToggle() { var t = new Toggle(); Sized(() => t.Size = new Size(S(42), S(24))); return t; }
         Toggle Switch(Page p, string title, string desc, string hint, Action<bool> set, bool sub = false)
         {
             Toggle t = NewToggle();
@@ -277,7 +335,8 @@ namespace HanEngAuto
 
         Picker Choice(Page p, string title, string desc, string hint, string[] items, Action<int> set)
         {
-            var c = new Picker(items, fBase);
+            var c = new Picker(items);
+            Sized(() => c.Fit(fBase));
             Row(p, title, desc, hint, c);
             c.SelectedIndexChanged += delegate { set(c.SelectedIndex); Save(); };
             return c;
@@ -285,7 +344,8 @@ namespace HanEngAuto
 
         NumBox Number(Page p, string title, string desc, int min, int max, Action<int> set)
         {
-            var n = new NumBox(fBase, min, max);
+            var n = new NumBox(min, max);
+            Sized(() => n.Fit(fBase));
             Row(p, title, desc, null, n, true);
             n.ValueChanged += delegate { set(n.Value); Save(); };
             n.Box.AccessibleName = title;
@@ -295,6 +355,7 @@ namespace HanEngAuto
         Btn Button1(string text, Action click)
         {
             var b = new Btn(text, fBase);
+            Sized(() => b.Fit(fBase));
             b.Click += delegate { click(); };
             return b;
         }
@@ -303,13 +364,20 @@ namespace HanEngAuto
         TextBox Input(Page p, string hint, Action add)
         {
             var btn = new Btn("추가", fBase, Look.Primary);
-            var f = new Field(fInput, rowW - btn.Width - S(8), 1, hint);
-            btn.Height = f.Height;
-            btn.Left = f.Width + S(8);
+            var f = new Field(1, hint);
             btn.Click += delegate { add(); f.Box.Focus(); };
             f.Box.KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { add(); e.SuppressKeyPress = true; } };
             f.Box.AccessibleName = hint;
-            var box = new Panel { Size = new Size(rowW, f.Height), Margin = new Padding(0, S(10), 0, S(6)) };
+            var box = new Panel();
+            Sized(() =>
+            {
+                btn.Fit(fBase);
+                f.Fit(fInput, rowW - btn.Width - S(8));
+                btn.Height = f.Height;
+                btn.Left = f.Width + S(8);
+                box.Size = new Size(rowW, f.Height);
+                box.Margin = new Padding(0, S(10), 0, S(6));
+            });
             box.Controls.Add(f);
             box.Controls.Add(btn);
             p.Controls.Add(box);
@@ -318,7 +386,8 @@ namespace HanEngAuto
 
         EntryList List(Page p, string button, int maxRows, Action<Entry> pressed)
         {
-            var l = new EntryList(fBase, rowW, button, maxRows) { Visible = false };
+            var l = new EntryList(button, maxRows) { Visible = false };
+            Sized(() => l.Fit(fBase, rowW));
             l.Pressed += pressed;
             p.Controls.Add(l);
             return l;
@@ -332,6 +401,11 @@ namespace HanEngAuto
             On(numCaps, tCaps.Checked && tCapsTimer.Checked);
             On(numIdle, tHideIdle.Checked);
             On(numLearn, tLearn.Checked);
+            On(klUndo, tKeys[Settings.UndoKey].Checked);
+            On(klConvert, tKeys[Settings.ConvertKey].Checked);
+            On(klSel, tKeys[Settings.SelKey].Checked);
+            On(klCancel, tKeys[Settings.CancelKey].Checked);
+            On(klPunct, tKeys[Settings.PunctKey].Checked);
         }
         static void On(Control c, bool on) { ((RowPanel)c.Parent).On = on; }
 
@@ -339,27 +413,36 @@ namespace HanEngAuto
         Page BuildHome()
         {
             Page p = NewPage("홈");
-            stateCard = new DoubleBufferedPanel { Size = new Size(rowW, S(96)), Margin = Padding.Empty };
+            stateCard = new DoubleBufferedPanel { Margin = Padding.Empty };
             stateCard.Paint += PaintState;
-            tMaster = new Toggle { Size = new Size(S(60), S(34)), BackColor = Theme.Soft, Text = "프로그램 켜기" };
-            tMaster.Location = new Point(rowW - tMaster.Width - S(22), (stateCard.Height - tMaster.Height) / 2);
+            tMaster = new Toggle { BackColor = Theme.Soft, Text = "프로그램 켜기" };
+            Sized(() =>
+            {
+                stateCard.Size = new Size(rowW, S(96));
+                tMaster.Size = new Size(S(60), S(34));
+                tMaster.Location = new Point(rowW - tMaster.Width - S(22), (stateCard.Height - tMaster.Height) / 2);
+            });
             tMaster.CheckedChanged += delegate { app.SetEnabled(tMaster.Checked); RefreshAll(); };
             stateCard.Controls.Add(tMaster);
             p.Controls.Add(stateCard);
 
             Heading(p, "연습장");
-            Text1(p, "영문 상태로 dkssud 를 치고 Space 를 눌러 보세요.", fSmall, Theme.Sub, 0, 6);
-            var practice = new Field(fInput, rowW, 4);
+            Text1(p, "영문 상태로 dkssud 를 치고 Space 를 눌러 보세요.", () => fSmall, Theme.Sub, 0, 6);
+            var practice = new Field(4);
+            Sized(() => practice.Fit(fInput, rowW));
             practice.Box.AccessibleName = "연습장";
             p.Controls.Add(practice);
 
             // 최근 변환 기록은 버튼을 눌러야 보임 (창을 열 때마다 다시 숨겨짐)
             Heading(p, "최근 변환 기록");
             btnRecent = Button1("기록 보기", delegate { recentOpen = !recentOpen; shownRecent = -1; btnRecent.Text = recentOpen ? "기록 숨기기" : "기록 보기"; RefreshAll(); });
-            btnRecent.Width = TextRenderer.MeasureText("기록 숨기기", fBase).Width + fBase.Height;
-            btnRecent.Margin = new Padding(0, S(4), 0, S(6));
+            Sized(() =>
+            {
+                btnRecent.Width = TextRenderer.MeasureText("기록 숨기기", fBase).Width + fBase.Height;
+                btnRecent.Margin = new Padding(0, S(4), 0, S(6));
+            });
             p.Controls.Add(btnRecent);
-            lblRecent = Text1(p, "", fSmall, Theme.Sub);
+            lblRecent = Text1(p, "", () => fSmall, Theme.Sub);
             lstRecent = List(p, "앞으로 바꾸지 않기", 50, e => { app.AddIgnore((string)e.Tag); RefreshAll(); });   // 남기려던 모습 그대로
             return p;
         }
@@ -385,8 +468,6 @@ namespace HanEngAuto
             tConvert = Switch(p, "자동 한/영 변환", "한/영을 잘못 두고 친 단어를 고칩니다.", "dkssud → 안녕, ㅗ디ㅣㅐ → hello", v => app.S.AutoConvert = v);
             cbLevel = Choice(p, "판단 민감도", "얼마나 확실할 때 바꿀지 정합니다.", "신중: 확실할 때만 바꿉니다. 보통: 기본입니다. 적극: 애매해도 바꿔서 잘못 바뀌는 일이 늘 수 있습니다.",
                 new[] { "신중", "보통", "적극" }, v => { app.S.Level = v; app.Detector.Level = v; });
-            tTail = Switch(p, "끝의 숫자·기호는 빼고 판단", "dkssud123 → 안녕123", "끝의 숫자와 ~ ^ 는 그대로 두고 앞부분만 고칩니다.", v => app.S.TailIgnore = v);
-            tRecheck = Switch(p, "앞 단어도 다시 검사", "rk dkssud → 가 안녕", "단어가 바뀌면 바로 앞의 안 바뀐 단어를 최대 4개까지 다시 봅니다.", v => app.S.Recheck = v);
             tKeep = Switch(p, "입력칸을 옮겨도 한/영 유지", "마지막에 쓰던 한/영 상태로 맞춥니다.", null, v => app.S.KeepMode = v);
             cbImeGuard = Choice(p, "한국어 입력기 지키기", "윈도우가 영어 자판으로 바꿨을 때 할 일입니다.", "영어(미국) 자판 등으로 바뀌면 알려 주거나 한국어로 되돌립니다.",
                 new[] { "끄기", "알려 주기", "자동으로 되돌리기" }, v => app.S.ImeGuard = v);
@@ -398,20 +479,37 @@ namespace HanEngAuto
         {
             Page p = NewPage("단축키");
             klTrigger = Keys1(p, 3, "자동 변환", "이 키를 치면 방금 친 단어를 검사합니다.", null, v => app.S.TriggerKeys = v);
-            klPunct = Keys1(p, 5, "문장부호·Tab 에서도 변환", "모두 빼면 이 기능이 꺼집니다.", null, v => app.S.PunctKeys = v);
+            klPunct = Keys1(p, 5, "문장부호·Tab 에서도 변환", "이 키를 칠 때도 방금 친 단어를 검사합니다.", null, v => app.S.PunctKeys = v);
             klCancel = Keys1(p, 4, "이번 단어는 바꾸지 않기", "치는 중에 누르면 친 그대로 둡니다.", null, v => app.S.CancelKeys = v);
             klConvert = Keys1(p, 1, "지금 바로 바꾸기", "치던 단어를 판단 없이 반대로 바꿉니다.", "방금 띄어쓴 단어에도 됩니다.", v => app.S.ConvertKeys = v);
             klSel = Keys1(p, 2, "선택한 글 바꾸기", "드래그로 선택한 글을 바꿉니다. 한글과 영문이 섞여 있으면 잘못 친 부분만.", null, v => app.S.SelKeys = v);
             klUndo = Keys1(p, 0, "되돌리기", "바뀐 직후 누르면 원래대로 돌아갑니다.", null, v => app.S.UndoKeys = v);
+            Row(p, "기본값 복원", "이 화면의 단축키와 스위치를 모두 처음 상태로 되돌립니다.", null, Button1("복원", delegate
+            {
+                if (MessageBox.Show(this, "직접 등록한 단축키가 모두 지워지고 처음 상태로 돌아갑니다.\n기본값으로 복원할까요?", "단축키 기본값 복원",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                app.S.ResetKeys();
+                Theme.KeepScroll(p, LoadValues);
+                Save();
+            }));
             return p;
         }
 
         KeyList Keys1(Page p, int which, string title, string desc, string hint, Action<List<HotKey>> set)
         {
-            var kl = new KeyList(fBase, Theme.Bg, rowW);
+            var kl = new KeyList(Theme.Bg);
+            Sized(() => kl.Fit(fBase, rowW));
             kl.Validate = hk => CheckHotkey(hk, which);
             kl.Changed += delegate { set(kl.Keys); Save(); };
-            p.Controls.Add(new RowPanel(title, desc, Hint(hint), null, kl, fBold, fSmall, rowW, 0));
+            Toggle t = null;
+            if (which != 3)   // 자동 변환 키는 늘 켜 둠 (끄려면 변환 메뉴의 자동 변환)
+            {
+                tKeys[which] = t = NewToggle();
+                t.CheckedChanged += delegate { app.S.SetKeyOn(which, t.Checked); UpdateEnabled(); Save(); };
+            }
+            var r = new RowPanel(title, desc, Hint(hint), t, kl);
+            Sized(() => r.Fit(fBold, fSmall, rowW, 0));
+            p.Controls.Add(r);
             return kl;
         }
 
@@ -444,19 +542,26 @@ namespace HanEngAuto
             Page p = NewPage("단어");
             tabIgnore = new Btn("바꾸지 않을 단어", fBase, Look.Tab) { BackColor = Theme.Key };
             tabForce = new Btn("항상 바꿀 단어", fBase, Look.Tab) { BackColor = Theme.Key };
-            int pad = S(3);
-            tabIgnore.Location = new Point(pad, pad);
-            tabForce.Location = new Point(tabIgnore.Right, pad);
-            var tabs = new DoubleBufferedPanel { Size = new Size(tabForce.Right + pad, tabForce.Height + pad * 2), Margin = new Padding(0, S(2), 0, S(10)) };
+            var tabs = new DoubleBufferedPanel();
+            Sized(() =>
+            {
+                int pad = S(3);
+                tabIgnore.Fit(fBase);
+                tabForce.Fit(fBase);
+                tabIgnore.Location = new Point(pad, pad);
+                tabForce.Location = new Point(tabIgnore.Right, pad);
+                tabs.Size = new Size(tabForce.Right + pad, tabForce.Height + pad * 2);
+                tabs.Margin = new Padding(0, S(2), 0, S(10));
+            });
             tabs.Paint += delegate (object s, PaintEventArgs e) { Theme.Box(e.Graphics, tabs.ClientRectangle, S(8), Theme.Key, Theme.Key); };
             tabs.Controls.Add(tabIgnore);
             tabs.Controls.Add(tabForce);
             tabIgnore.Click += delegate { SelectWords(false); };
             tabForce.Click += delegate { SelectWords(true); };
             p.Controls.Add(tabs);
-            lblWords = Text1(p, "", fSmall, Theme.Sub);
+            lblWords = Text1(p, "", () => fSmall, Theme.Sub);
             txtWord = Input(p, "단어 입력", AddWord);
-            lblWordsEmpty = Text1(p, "아직 없습니다. 위에 단어를 적고 추가를 누르세요.", fSmall, Theme.Sub, 6, 6);
+            lblWordsEmpty = Text1(p, "아직 없습니다. 위에 단어를 적고 추가를 누르세요.", () => fSmall, Theme.Sub, 6, 6);
             lstWords = List(p, "빼기", 6, e =>
             {
                 if (forceTab) app.Force.Remove((string)e.Tag); else app.Ignore.Remove((string)e.Tag);
@@ -534,10 +639,15 @@ namespace HanEngAuto
         Page BuildGame()
         {
             Page p = NewPage("게임");
-            guardCard = new DoubleBufferedPanel { Size = new Size(rowW, S(104)), Margin = new Padding(0, 0, 0, S(8)) };
+            guardCard = new DoubleBufferedPanel();
             var test = Button1("5초 시험", delegate { app.guard.TestUntil = DateTime.Now.AddSeconds(5); });
             test.BackColor = Theme.Soft;
-            test.Location = new Point(rowW - test.Width - S(22), (guardCard.Height - test.Height) / 2);
+            Sized(() =>
+            {
+                guardCard.Size = new Size(rowW, S(104));
+                guardCard.Margin = new Padding(0, 0, 0, S(8));
+                test.Location = new Point(rowW - test.Width - S(22), (guardCard.Height - test.Height) / 2);
+            });
             guardCard.Controls.Add(test);
             guardCard.Paint += delegate (object s, PaintEventArgs e)
             {
@@ -563,14 +673,14 @@ namespace HanEngAuto
             tWinGames = Switch(p, "윈도우가 아는 게임에서 멈추기", "윈도우 게임 바가 기억한 게임이면 멈춥니다.", null, v => app.S.WinGames = v);
 
             Heading(p, "직접 지정한 프로그램");
-            Text1(p, "이 프로그램이 앞에 있으면 멈춥니다.", fSmall, Theme.Sub);
+            Text1(p, "이 프로그램이 앞에 있으면 멈춥니다.", () => fSmall, Theme.Sub);
             txtGame = Input(p, "실행 파일 이름 (예: MapleStory.exe)", delegate { if (AddGames(new[] { txtGame.Text })) txtGame.Clear(); });
-            lblGamesEmpty = Text1(p, "아직 없습니다.", fSmall, Theme.Sub, 6, 6);
+            lblGamesEmpty = Text1(p, "아직 없습니다.", () => fSmall, Theme.Sub, 6, 6);
             lstGames = List(p, "빼기", 200, e => { app.S.Games.Remove((string)e.Tag); Save(); ShowGames(); });
             var pick = Button1("실행 중인 프로그램에서 고르기", PickRunning);
-            pick.Margin = new Padding(0, S(12), 0, S(12));
+            Sized(() => pick.Margin = new Padding(0, S(12), 0, S(12)));
             p.Controls.Add(pick);
-            Text1(p, "이 프로그램은 다른 프로그램(게임 포함)을 열거나 메모리를 읽고 쓰지 않으며, DLL 주입이나 드라이버를 쓰지 않습니다.", fSmall, Theme.Sub);
+            Text1(p, "이 프로그램은 다른 프로그램(게임 포함)을 열거나 메모리를 읽고 쓰지 않으며, DLL 주입이나 드라이버를 쓰지 않습니다.", () => fSmall, Theme.Sub);
             return p;
         }
 
@@ -622,8 +732,8 @@ namespace HanEngAuto
             cbTheme.SelectedIndexChanged += delegate { if (!loading) CheckTheme(); };
 
             Btn export = Button1("저장", delegate { app.ExportSettings(this); }), import = Button1("가져오기", delegate { app.ImportSettings(this); });
-            var two = new Panel { Size = new Size(export.Width + S(8) + import.Width, export.Height) };
-            import.Left = export.Width + S(8);
+            var two = new Panel();
+            Sized(() => { import.Left = export.Width + S(8); two.Size = new Size(import.Right, export.Height); });
             two.Controls.Add(export);
             two.Controls.Add(import);
             Row(p, "백업과 복원", "설정, 단어, 단축키를 파일 하나로 저장합니다.", null, two);
@@ -635,8 +745,10 @@ namespace HanEngAuto
             return p;
         }
 
-        // ── 상태 갱신 (트레이 타이머에서 호출) ──
-        public void RefreshAll()
+        // ── 상태 갱신 (트레이 타이머에서 호출 → 타이머는 시스템 배율로 돌므로 모니터별 배율로 바꿔서) ──
+        public void RefreshAll() { using (Dpi.PerMonitor()) Refresh1(); }
+
+        void Refresh1()
         {
             AppState st = app.State;
             string status = app.StatusText;

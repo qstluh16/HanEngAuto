@@ -8,13 +8,11 @@ namespace HanEngAuto
     sealed class HelpForm : Form
     {
         readonly RichTextBox box = new RichTextBox();
-        readonly TrayApp app;
-        readonly float k;   // 이 창이 뜬 모니터의 배율
+        float k;   // 이 창이 있는 모니터의 배율
         Font fH1, fH2, fH3, fBody;
         static Color Blue { get { return Theme.Blue; } }
         static Color Text1 { get { return Theme.Ink; } }
         static Color Text2 { get { return Theme.Sub; } }
-        bool reopening;
 
         Font PxFont(float pt, FontStyle style = FontStyle.Regular)
         {
@@ -22,23 +20,19 @@ namespace HanEngAuto
         }
 
         /// <summary>반드시 Dpi.PerMonitor() 안에서 만들 것 (모니터별 배율 창)</summary>
-        public HelpForm(TrayApp app, Point? center, Point? topLeft = null)
+        public HelpForm(TrayApp app)
         {
-            this.app = app;
-            Point at = center ?? Cursor.Position;
+            Point at = Cursor.Position;
             Rectangle wa = Screen.FromPoint(at).WorkingArea;
             k = Dpi.ScaleAt(at);
-            fH1 = PxFont(15f, FontStyle.Bold); fH2 = PxFont(12f, FontStyle.Bold); fH3 = PxFont(10f, FontStyle.Bold); fBody = PxFont(9.75f);
-
             Text = AppInfo.Title + " - 사용 설명서";
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
-            Font = fBody;
+            Rescale();
             // 화면보다 크면 화면에 맞춤 (저해상도 대응), 크기 조절 가능
             ClientSize = new Size(Math.Min((int)(600 * k), wa.Width - 40), Math.Min((int)(720 * k), wa.Height - 60));
-            MinimumSize = new Size(Math.Min((int)(420 * k), wa.Width), Math.Min((int)(400 * k), wa.Height));
-            Padding = new Padding((int)(18 * k), (int)(12 * k), (int)(6 * k), (int)(12 * k));
-            Location = Dpi.Place(wa, Size, topLeft);
+            Limit(wa);
+            Location = Dpi.Place(wa, Size);
             Theme.Use(app.S.ThemeMode);
             BackColor = Theme.Bg;
             Theme.Title(this);
@@ -60,37 +54,30 @@ namespace HanEngAuto
             box.ScrollToCaret();
         }
 
-        /// <summary>배율이 다른 모니터로 옮기면 그 배율로 다시 만들어서 띄움. 끌어서 옮기는 중이면 놓은 자리에 (MainForm 과 같음)</summary>
+        void Rescale()
+        {
+            fH1 = PxFont(15f, FontStyle.Bold); fH2 = PxFont(12f, FontStyle.Bold); fH3 = PxFont(10f, FontStyle.Bold); fBody = PxFont(9.75f);
+            Font = fBody;
+            Padding = new Padding((int)(18 * k), (int)(12 * k), (int)(6 * k), (int)(12 * k));
+        }
+
+        void Limit(Rectangle wa) { MinimumSize = new Size(Math.Min((int)(420 * k), wa.Width), Math.Min((int)(400 * k), wa.Height)); }
+
+        /// <summary>배율이 다른 모니터로 옮기면 창은 그대로 두고 글만 그 배율로 다시 씀 (MainForm 과 같음)</summary>
         protected override void WndProc(ref Message m)
         {
-            switch (m.Msg)
+            if (m.Msg != 0x02E0 /*WM_DPICHANGED*/) { base.WndProc(ref m); return; }
+            Font[] old = { fH1, fH2, fH3, fBody };
+            int top = box.GetCharIndexFromPosition(new Point(1, 1));   // 읽던 자리
+            Dpi.Change(this, m, delegate (float to) { k = to; MinimumSize = Size.Empty; Rescale(); }, delegate
             {
-                case 0x0231: /*WM_ENTERSIZEMOVE*/ moving = true; break;
-                case 0x0232: /*WM_EXITSIZEMOVE*/
-                    moving = false;
-                    if (dpiPending && !reopening)
-                    {
-                        dpiPending = false;
-                        Rectangle b = Bounds;
-                        if (Math.Abs(Dpi.ScaleAt(new Point(b.Left + b.Width / 2, b.Top + b.Height / 2)) - k) > 0.01f) Reopen(b);
-                    }
-                    break;
-                case 0x02E0: /*WM_DPICHANGED*/
-                    if (reopening) return;
-                    if (moving) { dpiPending = true; return; }
-                    Reopen(((Native.RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Native.RECT))).ToRectangle());
-                    return;
-            }
-            base.WndProc(ref m);
-        }
-        bool moving, dpiPending;
-
-        void Reopen(Rectangle r)
-        {
-            reopening = true;
-            var center = new Point(r.Left + r.Width / 2, r.Top + r.Height / 2);
-            var topLeft = r.Location;
-            BeginInvoke((MethodInvoker)delegate { app.ReopenHelp(center, topLeft); });
+                Limit(Screen.FromControl(this).WorkingArea);
+                box.Clear();
+                Build();
+                box.Select(top, 0);
+                box.ScrollToCaret();
+            });
+            foreach (Font f in old) f.Dispose();
         }
 
         protected override void OnShown(EventArgs e)
@@ -137,6 +124,12 @@ namespace HanEngAuto
             B("이미 친 문장 전체가 잘못됐으면 드래그로 선택하고 '선택한 글 바꾸기' 키를 누르세요.");
             B("띄어쓰기 없이 바꾸고 싶으면(스피드 퀴즈 답 등) Space 대신 Enter 를 누르세요. 바꾼 뒤 그대로 Enter 가 입력됩니다.");
 
+            H3("숫자와 기호가 붙은 말");
+            P("dkssud123, dkssud~ 처럼 단어 끝의 숫자와 ~ ^ 는 그대로 두고 앞부분만 고칩니다. (→ 안녕123) 숫자가 가운데 낀 말도 한꺼번에 고칩니다. 영문 상태의 'tlwms2dml' → 시즌2의, 한글 상태의 'ㅁ4용지' → a4용지. 영문으로 친 'gpt4' 뒤에 이어 친 '라고', '에서' 같은 조사와 한국어 낱말은 한글로 바꿉니다.");
+            H3("앞 단어도 다시 봅니다");
+            P("단어가 바뀌면 바로 앞의 안 바뀐 단어(최대 4개)도 기준을 낮춰서 다시 봅니다. 예: 'rk dkssud' 에서 'rk' 는 한 글자라 안 바뀌었다가, 다음 단어가 '안녕'으로 바뀔 때 '가'로 같이 바뀝니다. 한글 상태에서 'go to school' 을 쳤다면 '해 새' 도 'go to' 로 같이 바뀝니다. 띄어쓰기로 이어진 단어만 보고, . , ? ! 는 두 개까지 건너봅니다. 그 밖의 문장부호를 치거나 띄어쓰기를 지우거나 클릭하면 거기서 끊깁니다.");
+            P("앞에서 어느 언어를 치고 있었는지도 봅니다. 영어를 치던 중의 'fo'(of 오타)는 '래'로 바꾸지 않고, 한국어를 치던 중의 'ㅡㄱ는'(그는 오타)은 'mr는'으로 바꾸지 않습니다. Enter, 클릭, 창 전환, 한/영 키를 누르면 처음부터 다시 봅니다. 판단 민감도가 '적극'이면 이 검사는 하지 않습니다.");
+
             H2("2. 트레이 아이콘");
             B("한 (파란 키): 지금 한글 모드 · A (흰 키): 지금 영문 모드");
             B("! (주황): 자동 일시 정지됨 — 안티치트·전체 화면·지정한 프로그램이 감지되어 완전히 멈춤 · II (빨강): 일시 정지");
@@ -157,11 +150,6 @@ namespace HanEngAuto
             B("신중: 확실할 때만 바꿉니다. 한 글자 단어(아, 네)는 바꾸지 않고, 한글 상태에서는 영어 단어 목록에 있는 단어만 영어로 바꿉니다.");
             B("보통 (기본): 대부분의 경우에 알맞습니다.");
             B("적극: 애매해도 바꿉니다. 드문 글자, 짧은 단어도 바꿉니다. 잘못 바뀌는 일이 늘 수 있습니다.");
-            H3("끝의 숫자·기호는 빼고 판단");
-            P("dkssud123, dkssud~ 처럼 단어 끝의 숫자와 ~ ^ 는 그대로 두고 앞부분만 판단합니다. (→ 안녕123) 영문으로 친 'gpt4' 뒤에 이어 친 '라고', '에서' 같은 조사는 한글로 바꾸고, 그 밖에 숫자 뒤에 이어 친 글자는 바꾸지 않습니다.");
-            H3("앞 단어도 다시 검사");
-            P("단어가 바뀌면 바로 앞의 안 바뀐 단어(최대 4개)도 기준을 낮춰서 다시 봅니다. 예: 'rk dkssud' 에서 'rk' 는 한 글자라 안 바뀌었다가, 다음 단어가 '안녕'으로 바뀔 때 '가'로 같이 바뀝니다. 한글 상태에서 'go to school' 을 쳤다면 '해 새' 도 'go to' 로 같이 바뀝니다. 띄어쓰기로 이어진 단어만 보고, . , ? ! 는 두 개까지 건너봅니다. 그 밖의 문장부호를 치거나 띄어쓰기를 지우거나 클릭하면 거기서 끊깁니다.");
-            P("앞에서 어느 언어를 치고 있었는지도 봅니다. 영어를 치던 중의 'fo'(of 오타)는 '래'로 바꾸지 않고, 한국어를 치던 중의 'ㅡㄱ는'(그는 오타)은 'mr는'으로 바꾸지 않습니다. Enter, 클릭, 창 전환, 한/영 키를 누르면 처음부터 다시 봅니다. 판단 민감도가 '적극'이면 이 검사는 하지 않습니다.");
             H3("입력칸을 옮겨도 한/영 유지");
             P("Windows 는 입력칸마다 한/영 상태를 따로 기억해서, 다른 칸을 클릭만 해도 한/영이 바뀐 것처럼 보입니다. 켜 두면 마지막에 쓰던 상태로 맞춥니다. 창을 옮긴 뒤 1.5초 동안은, 한/영 키를 누르지 않았는데 창이 스스로 영어로 되돌려도(브라우저·메신저에서 흔함) 다시 맞춥니다. '마지막에 쓰던 상태'는 실제로 글자를 치거나 한/영 키를 누른 곳에서만 기억합니다(버튼·목록·웹 페이지 빈 곳은 늘 영어로 읽혀서 기억하지 않음).");
             P("설정·계산기 같은 Windows 기본 앱(UWP)과 시작 메뉴 검색은 한/영 상태를 바깥에서 읽을 수 없어서 건드리지 않습니다. 그 창에서는 한/영 유지·자동 변환·입력 위치 표시가 동작하지 않습니다.");
@@ -180,10 +168,12 @@ namespace HanEngAuto
             B("글자·숫자·Space·Enter 처럼 입력에 쓰는 키는 Ctrl 이나 Alt 와 함께만 지정할 수 있습니다.");
             B("한/영 키(오른쪽 Alt)도 지정할 수 있습니다. 바꿀 단어가 있으면 그 기능을 하고, 할 일이 없으면 평소처럼 한/영만 전환합니다. 예: '지금 바로 바꾸기' 을 한/영 키로 두면, dkssud 를 친 직후 한/영 키를 누를 때 '안녕'으로 바뀌고, 그 밖에는 그냥 한/영 키입니다.");
             B("여러 기능에 같은 키를 지정해도 됩니다. 누르면 그때 할 수 있는 것 하나만 합니다: 되돌리기(방금 바뀐 단어가 있을 때) → 지금 바로 변환(바꿀 단어가 있을 때) → 선택한 글 변환. 단, 선택한 글 변환은 Ctrl+C 로 글을 가져오므로, 선택한 글이 없을 때 줄 전체를 복사하는 프로그램(VS Code 등)에서는 그 줄이 바뀔 수 있습니다.");
+            B("자동 변환을 뺀 기능은 오른쪽 스위치로 켜고 끌 수 있습니다. 꺼도 등록한 키는 남아 있어서 다시 켜면 그대로 쓸 수 있습니다.");
+            B("맨 아래 '기본값 복원'을 누르면 이 화면의 단축키와 스위치가 모두 처음 상태로 돌아갑니다.");
             H3("자동 변환");
             P("이 키를 치면 방금 친 단어를 검사해서 고칩니다. 기본은 Space 와 Enter 입니다. 다른 키를 더하거나 빼도 됩니다. F2, Ctrl + Enter 처럼 글자를 입력하지 않는 키는 단어를 고친 뒤 그 키를 그대로 보냅니다 (예: 채팅창에서 Ctrl + Enter 로 보내기 전에 고치기).");
             H3("문장부호·Tab 에서도 변환");
-            P("문장부호나 Tab 을 칠 때도 고칩니다. 기본은 . , ? ! ; : 와 닫는 괄호 ) ] }, Tab 입니다. (예: dkssud? → 안녕?, (dkssud) → (안녕)) 모두 지우면 이 기능이 꺼집니다.");
+            P("문장부호나 Tab 을 칠 때도 고칩니다. 기본은 . , ? ! ; : 와 닫는 괄호 ) ] }, Tab 입니다. (예: dkssud? → 안녕?, (dkssud) → (안녕)) 오른쪽 스위치로 끌 수 있습니다.");
             H3("이번 단어는 바꾸지 않기");
             P("단어를 치는 중에 누르면 그 단어는 친 그대로 두고, 다음에 Space 를 쳐도 바꾸지 않습니다. 기본은 Esc 입니다. Esc 는 원래 기능(창 닫기 등)도 그대로 하고, 다른 키로 지정하면 그 키는 이 기능에만 씁니다.");
             H3("지금 바로 바꾸기");

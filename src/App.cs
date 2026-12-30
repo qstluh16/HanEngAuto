@@ -16,16 +16,16 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("한영 자동 전환")]
 [assembly: AssemblyProduct("한영 자동 전환")]
 [assembly: AssemblyDescription("한/영 모드를 잘못 두고 친 단어를 자동으로 고쳐 주는 입력 보조 프로그램")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyFileVersion("1.5.0.0")]
-[assembly: AssemblyInformationalVersion("1.5.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
+[assembly: AssemblyInformationalVersion("1.6.0")]
 
 namespace HanEngAuto
 {
     static class AppInfo
     {
         public const string Name = "한영 자동 전환";
-        public const string Version = "1.5.0";
+        public const string Version = "1.6.0";
         public const string Title = Name + " v" + Version;
     }
 
@@ -128,7 +128,6 @@ namespace HanEngAuto
         public bool CapsTimer = true;       // Caps Lock 자동 끄기 중: 정한 시간이 지나면 끄기
         public bool CapsHangul = true;      // Caps Lock 자동 끄기 중: 한글 상태에서 글자를 치면 바로 끄기
         public bool WinGames = true;        // 자동 일시 정지: 윈도우가 게임으로 아는 프로그램이 앞에 있으면 멈추기
-        public bool TailIgnore = true;      // 끝에 붙은 숫자/기호는 빼고 판단
         public int Notify = 0;              // 변환 알림 0: 끄기, 1~3: 모양 (Toast.Names)
         // 단축키: 기능마다 여러 개 (Ctrl/Alt/Shift 조합 가능)
         public List<HotKey> UndoKeys = HotKey.Of(HotKey.Backspace);   // 변환 직후 누르면 되돌리기
@@ -137,6 +136,29 @@ namespace HanEngAuto
         public List<HotKey> TriggerKeys = HotKey.Of(new HotKey(0x20, false, false, false), new HotKey(0x0D, false, false, false));   // 자동 변환 키 (Space, Enter)
         public List<HotKey> CancelKeys = HotKey.Of(new HotKey(0x1B, false, false, false));   // 지금 치는 단어는 자동 변환 안 함 (Esc)
         public List<HotKey> PunctKeys = DefaultPunctKeys();          // 문장부호·Tab 에서도 변환 (비우면 끔)
+
+        public int KeysOff = 0;              // 스위치로 끈 단축키 (비트 번호 = UndoKey 등). 꺼도 등록한 키는 남음
+        public const int UndoKey = 0, ConvertKey = 1, SelKey = 2, CancelKey = 4, PunctKey = 5;
+        static readonly List<HotKey> NoKeys = new List<HotKey>();
+
+        public bool KeyOn(int which) { return (KeysOff >> which & 1) == 0; }
+        public void SetKeyOn(int which, bool on) { KeysOff = on ? KeysOff & ~(1 << which) : KeysOff | 1 << which; }
+
+        /// <summary>지금 동작하는 키 (스위치를 껐으면 없음)</summary>
+        public List<HotKey> Active(int which)
+        {
+            if (!KeyOn(which)) return NoKeys;
+            return which == UndoKey ? UndoKeys : which == ConvertKey ? ConvertKeys : which == SelKey ? SelKeys : which == CancelKey ? CancelKeys : PunctKeys;
+        }
+
+        /// <summary>단축키를 모두 처음 상태로</summary>
+        public void ResetKeys()
+        {
+            var d = new Settings();
+            UndoKeys = d.UndoKeys; ConvertKeys = d.ConvertKeys; SelKeys = d.SelKeys;
+            TriggerKeys = d.TriggerKeys; CancelKeys = d.CancelKeys; PunctKeys = d.PunctKeys;
+            KeysOff = d.KeysOff;
+        }
 
         public static List<HotKey> DefaultPunctKeys()
         {
@@ -149,7 +171,6 @@ namespace HanEngAuto
         }
         const string OldPunctKeys = "BE:,BC:,BF:s,31:s,BA:,BA:s,30:s,DD:,DD:s,09:";   // v1.4.3 까지의 기본값
         public int Level = 1;               // 판단 민감도 0: 신중, 1: 보통, 2: 적극
-        public bool Recheck = true;         // 앞 단어 다시 검사
         public int Preview = 1;             // 입력 중 미리보기 0: 끄기, 1~3: 모양 (전 버전의 켬 = 1)
         public int ImeGuard = 1;            // 한국어 입력기 지키기 0: 끄기, 1: 알려 주기, 2: 자동으로 되돌리기
         public int CaretMark = 0;           // 글자 입력 위치(캐럿) 아래 한/영 표시 0: 끄기, 나머지는 Marks 의 모양 번호
@@ -161,6 +182,7 @@ namespace HanEngAuto
         public bool KeepMode = false;       // 창/입력칸을 옮겨도 한/영 상태 유지
         public bool RunAsAdmin = false;     // 관리자 권한으로 실행 (관리자 권한 창에서도 동작)
         public int ThemeMode = 0;           // 설정 창 색 0: 윈도우 설정 따름, 1: 밝게, 2: 어둡게
+        public int WinW = 820, WinH = 620;  // 설정 창 안쪽 크기 (배율 100% 기준)
         public bool CloseToTray = true;     // 설정 창을 닫아도 트레이에서 계속 실행 (끄면 창을 닫을 때 종료)
         public readonly HashSet<string> Games = new HashSet<string>();
 
@@ -191,7 +213,6 @@ namespace HanEngAuto
                         case "acguard": AcGuard = b; break;
                         case "fullscreenguard": FullscreenGuard = b; break;
                         case "punct": if (!b && !sawPunctKeys) PunctKeys.Clear(); break;   // v1.1 이하: 문장부호 변환 끔 → 목록 비움
-                        case "tail": TailIgnore = b; break;
                         case "notify": Notify = Math.Max(0, Math.Min(3, n)); break;
                         case "undokey":   // v1.4 이하 설정 → 새 단축키 형식으로 옮김
                             if (!sawUndoHotkey) UndoKeys = n == 2 ? HotKey.Of(new HotKey(0x08, true, false, false)) : n == 0 ? new List<HotKey>() : HotKey.Of(HotKey.Backspace);
@@ -208,8 +229,8 @@ namespace HanEngAuto
                         case "punctkeys":   // 기본값 그대로 쓰던 사람은 새 기본값으로 (한 번만: 그 뒤로는 punct2 줄이 있음)
                             PunctKeys = v == OldPunctKeys && !Array.Exists(lines, l => l.StartsWith("punct2=")) ? DefaultPunctKeys() : HotKey.ParseList(v);
                             break;
+                        case "keysoff": KeysOff = n; break;
                         case "level": Level = Math.Max(0, Math.Min(2, n)); break;
-                        case "recheck": Recheck = b; break;
                         case "preview": Preview = Math.Max(0, Math.Min(3, n)); break;
                         case "imeguard": ImeGuard = Math.Max(0, Math.Min(2, n)); break;
                         case "caretmark": CaretMark = n == 3 ? 1 : Array.IndexOf(Marks.Ids, n) < 0 ? 0 : n; break;   // 3 은 없어진 맥 스타일 → 1
@@ -222,6 +243,8 @@ namespace HanEngAuto
                         case "runasadmin": RunAsAdmin = b; break;
                         case "theme": ThemeMode = Math.Max(0, Math.Min(2, n)); break;
                         case "closetotray": CloseToTray = b; break;
+                        case "winw": WinW = Math.Max(660, Math.Min(10000, n)); break;
+                        case "winh": WinH = Math.Max(420, Math.Min(10000, n)); break;
                         case "games":
                             Games.Clear();
                             foreach (string g in v.Split(';')) { string nm = Guard.Normalize(g); if (nm.Length > 0) Games.Add(nm); }
@@ -246,7 +269,6 @@ namespace HanEngAuto
                 sb.Append("wingames=").Append(B(WinGames)).Append("\r\n");
                 sb.Append("acguard=").Append(B(AcGuard)).Append("\r\n");
                 sb.Append("fullscreenguard=").Append(B(FullscreenGuard)).Append("\r\n");
-                sb.Append("tail=").Append(B(TailIgnore)).Append("\r\n");
                 sb.Append("notify=").Append(Notify).Append("\r\n");
                 sb.Append("undokeys=").Append(HotKey.Join(UndoKeys)).Append("\r\n");
                 sb.Append("convertkeys=").Append(HotKey.Join(ConvertKeys)).Append("\r\n");
@@ -255,8 +277,8 @@ namespace HanEngAuto
                 sb.Append("cancelkeys=").Append(HotKey.Join(CancelKeys)).Append("\r\n");
                 sb.Append("punctkeys=").Append(HotKey.Join(PunctKeys)).Append("\r\n");
                 sb.Append("punct2=1\r\n");
+                sb.Append("keysoff=").Append(KeysOff).Append("\r\n");
                 sb.Append("level=").Append(Level).Append("\r\n");
-                sb.Append("recheck=").Append(B(Recheck)).Append("\r\n");
                 sb.Append("preview=").Append(Preview).Append("\r\n");
                 sb.Append("imeguard=").Append(ImeGuard).Append("\r\n");
                 sb.Append("caretmark=").Append(CaretMark).Append("\r\n");
@@ -269,6 +291,8 @@ namespace HanEngAuto
                 sb.Append("runasadmin=").Append(B(RunAsAdmin)).Append("\r\n");
                 sb.Append("theme=").Append(ThemeMode).Append("\r\n");
                 sb.Append("closetotray=").Append(B(CloseToTray)).Append("\r\n");
+                sb.Append("winw=").Append(WinW).Append("\r\n");
+                sb.Append("winh=").Append(WinH).Append("\r\n");
                 sb.Append("games=").Append(string.Join(";", Games)).Append("\r\n");
                 Paths.Save(Paths.Settings, sb.ToString());
             }
@@ -856,7 +880,7 @@ namespace HanEngAuto
             menu.Items.Add(new ToolStripMenuItem(AppInfo.Title) { Enabled = false });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("설정 열기", null, delegate { ShowWindow(); }) { Font = new Font(menu.Font, FontStyle.Bold) });
-            menu.Items.Add(new ToolStripMenuItem("사용 설명서", null, delegate { ShowHelp((Point?)null); }));
+            menu.Items.Add(new ToolStripMenuItem("사용 설명서", null, delegate { ShowHelp(null); }));
             miPause = new ToolStripMenuItem("일시 정지", null, delegate { SetEnabled(!S.Enabled); });
             menu.Items.Add(miPause);
             menu.Items.Add(new ToolStripSeparator());
@@ -876,7 +900,6 @@ namespace HanEngAuto
             timer.Start();
             OnTick();
             caretTimer.Tick += delegate { CaretTick(); };
-            caretTimer.Start();
 
             if (showWindow) ShowWindow();
 
@@ -897,7 +920,11 @@ namespace HanEngAuto
                     if (previewTip != null && !previewTip.IsDisposed && previewTip.IsShowing) avoid.Add(previewTip.Placed);
                     caretMark.Update(S.CaretMark, Engine.CachedMode, invoker, moved, avoid);
                 }
-                else if (caretMark != null && !caretMark.IsDisposed) caretMark.HideNow();
+                else
+                {
+                    if (caretMark != null && !caretMark.IsDisposed) caretMark.HideNow();
+                    caretTimer.Stop();   // 다시 필요해지면 OnTick 이 켬
+                }
             }
             catch (Exception ex) { Paths.Write("caretmark: " + ex); }
         }
@@ -1003,6 +1030,7 @@ namespace HanEngAuto
                 GuardReason = guard.Check(S);
                 running = S.Enabled && GuardReason == null;
                 Engine.SetActive(running);
+                if (running && S.CaretMark > 0) caretTimer.Start();
                 if (running) Engine.Tick();
                 else { HidePopups(); }
                 cursor.Tick(S, running);
@@ -1346,24 +1374,26 @@ namespace HanEngAuto
             Updater.AutoCheck();
         }
 
-        /// <summary>창을 배율이 다른 모니터로 옮겼을 때: 그 모니터 배율로 다시 만듦</summary>
-        public void ReopenWindow(int page, Point center, Point topLeft)
+        /// <summary>화면 색이 바뀌었을 때: 그 색으로 다시 만듦 (같은 메뉴, 같은 자리)</summary>
+        public void ReopenWindow(int page)
         {
             MainForm old = form;
+            if (old == null || old.IsDisposed) return;
+            bool max = old.WindowState == FormWindowState.Maximized;
+            Rectangle r = max ? old.RestoreBounds : old.Bounds;
             form = null;
-            ShowWindow(page, center, topLeft);
-            if (old != null && !old.IsDisposed) old.Close();
+            ShowWindow(page, new Point(r.Left + r.Width / 2, r.Top + r.Height / 2), r.Location);
+            if (max) form.WindowState = FormWindowState.Maximized;
+            old.Close();
         }
 
-        public void ShowHelp(Form owner) { ShowHelp((Point?)null); }
-
-        public void ShowHelp(Point? center, Point? topLeft = null)
+        public void ShowHelp(Form owner)
         {
             if (help == null || help.IsDisposed)
             {
                 using (Dpi.PerMonitor())
                 {
-                    HelpForm h = new HelpForm(this, center, topLeft);
+                    HelpForm h = new HelpForm(this);
                     h.FormClosed += delegate { if (help == h) help = null; };
                     help = h;
                     help.Show();
@@ -1372,14 +1402,6 @@ namespace HanEngAuto
             else help.Show();
             if (help.WindowState == FormWindowState.Minimized) help.WindowState = FormWindowState.Normal;
             help.Activate();
-        }
-
-        public void ReopenHelp(Point center, Point topLeft)
-        {
-            HelpForm old = help;
-            help = null;
-            ShowHelp(center, topLeft);
-            if (old != null && !old.IsDisposed) old.Close();
         }
 
         public void SetEnabled(bool on)
@@ -1669,6 +1691,23 @@ namespace HanEngAuto
             return 1;
         }
 
+        /// <summary>
+        /// WM_DPICHANGED 처리: 창을 Windows 가 정해 준 자리와 크기로 옮기면서 안의 크기를 바꿈. 다 바뀐 뒤 한 번만 그려서 깜빡이지 않음.
+        /// 정해 준 자리를 그대로 써야 끌고 있는 마우스가 제목 표시줄 위에 그대로 있음.
+        /// </summary>
+        /// <param name="before">창 크기를 바꾸기 전에 할 일 (새 배율을 받음)</param>
+        /// <param name="after">바꾼 뒤에 할 일</param>
+        public static void Change(Form f, Message m, Action<float> before, Action after)
+        {
+            Rectangle r = ((Native.RECT)Marshal.PtrToStructure(m.LParam, typeof(Native.RECT))).ToRectangle();
+            Theme.DrawOnce(f, delegate
+            {
+                before((m.WParam.ToInt64() & 0xFFFF) / 96f);
+                Native.SetWindowPos(f.Handle, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, 0x14 /*NOZORDER | NOACTIVATE*/);
+                after();
+            });
+        }
+
         /// <summary>그 점이 있는 모니터의 배율 (1.0 = 100%)</summary>
         public static float ScaleAt(Point p)
         {
@@ -1684,10 +1723,10 @@ namespace HanEngAuto
 
         /// <summary>
         /// 새로 띄우는 창의 자리. topLeft 가 없으면 작업 영역 가운데.
-        /// 있으면 그 자리 그대로 (배율이 다른 모니터로 옮겨 다시 만든 창 — 사용자가 놓은 곳에 둠).
+        /// 있으면 그 자리 그대로 (다시 만든 창 — 사용자가 놓은 곳에 둠).
         /// 화면 밖으로 완전히 나가 버리지만 않게 제목 표시줄이 보일 만큼만 맞춤 (작업 영역 안으로 억지로 밀어 넣으면 그것도 '순간이동'처럼 보임)
         /// </summary>
-        public static Point Place(Rectangle wa, Size size, Point? topLeft)
+        public static Point Place(Rectangle wa, Size size, Point? topLeft = null)
         {
             if (topLeft == null) return new Point(wa.Left + Math.Max(0, (wa.Width - size.Width) / 2), wa.Top + Math.Max(0, (wa.Height - size.Height) / 2));
             Rectangle vs = SystemInformation.VirtualScreen;
@@ -2333,7 +2372,8 @@ namespace HanEngAuto
         bool koreanBefore;          // history 바로 앞이 방금 한글로 바꾼 단어임 (띄어쓰기로 이어짐)
         int flow;                   // 문장 흐름: 같은 언어로 이어 친 단어 수 (영어 +, 한국어 -). Enter·클릭·창 전환·한/영 키로 처음부터
         bool afterDigit, wordAfterDigit;   // 방금 숫자를 침 / 지금 단어가 숫자 바로 뒤에 붙음 (29th)
-        bool afterCode;                // 지금 단어가 영문으로 친 '영어+숫자' 뒤에 붙음 (gpt4라고) → 조사일 때만 바꿈
+        bool afterCode;                // 지금 단어가 영문으로 친 '영어+숫자' 뒤에 붙음 (gpt4라고) → 조사나 한국어 낱말일 때만 바꿈
+        readonly List<PrevWord> glued = new List<PrevWord>();   // 지금 단어의 앞 조각들 (시즌2의 에서 '시즌' + '2')
         PrevWord aposHead;             // ' 앞에 친 말 (don't 의 don). ' 뒤까지 쳐서 줄임말이면 합쳐서 바꿈
         List<PrevWord> aposHistory;    // aposHead 앞의 단어들
         const int MaxRecheck = 4;   // 짧은 단어가 여러 개 이어질 수 있음 (sk sms tjdnfdp tkfdk → 나 는 서울에 살아)
@@ -2343,7 +2383,7 @@ namespace HanEngAuto
         volatile bool inputSeen;        // 지난 확인 이후 키보드/클릭 입력이 있었는지 (없으면 한/영 상태를 다시 묻지 않음)
         int idleTicks;
 
-        sealed class PrevWord { public List<Stroke> Keys; public string Tail; public int Mode; public List<int> Segs; public int Flow; public int Punct; public bool Open; }   // Punct: 뒤에 붙은 문장부호 수, Open: 그 뒤에 아직 띄어쓰기를 안 침
+        sealed class PrevWord { public List<Stroke> Keys; public string Tail; public int Mode; public List<int> Segs; public int Flow; public int Punct; public bool Open, AfterDigit; }   // Punct: 뒤에 붙은 문장부호 수, Open: 그 뒤에 아직 띄어쓰기를 안 침
         readonly List<int> segs = new List<int> { 0 };   // 한글 상태: 화면에서 서로 이어지지 않는 글자 조각의 시작 위치
         bool composeClosed;             // 한글 상태: 조합 중인 글자가 없음 (Backspace 로 다 지움) → 다음 자모는 새 글자
 
@@ -2445,14 +2485,55 @@ namespace HanEngAuto
         /// <summary>지금 치는 말이 ' 앞부분과 합쳐서 영어 줄임말(don't)이면 그 결과, 아니면 null</summary>
         Decision ShortForm() { return aposHead == null ? null : detector.Contraction(aposHead.Keys, aposHead.Segs, buffer, segs); }
 
-        /// <summary>영문으로 친 '영어+숫자' 뒤에 글자가 이어지면 거기서부터 새 단어로 봄. 앞부분이 한글로 바뀔 말이면 안 나눔</summary>
+        /// <summary>
+        /// 숫자 뒤에 글자가 이어짐. 영문으로 친 '영어+숫자'(gpt4) 뒤는 거기서부터 새 단어로 보고,
+        /// 그 밖(시즌2의, 별5개, ㅁ4용지)은 앞부분을 조각으로 떼어 두었다가 단어가 끝날 때 같이 판단
+        /// </summary>
         bool SplitAfterDigit()
         {
-            if (wordMode != 0 || dirty || skipWord || afterCode) return false;
-            lock (detector.Ignore) if (DecideWord(false).Kind != ConvertKind.None) return false;
-            Reset();
-            afterCode = true;
+            if (wordMode < 0 || dirty || skipWord || afterCode) return false;
+            if (wordMode == 0 && glued.Count == 0)
+            {
+                bool korean;
+                lock (detector.Ignore) korean = detector.KoreanHead(buffer);
+                if (!korean) { Reset(); afterCode = true; return true; }
+            }
+            if (aposHead != null || glued.Count >= 4) return false;
+            glued.Add(new PrevWord { Keys = new List<Stroke>(buffer), Tail = tail.ToString(), Mode = wordMode, Segs = new List<int>(segs), AfterDigit = wordAfterDigit });
+            buffer.Clear();
+            segs.Clear();
+            segs.Add(0);
+            composeClosed = false;
+            tail.Length = 0;
             return true;
+        }
+
+        /// <summary>떼어 둔 조각이 있는데 지금 조각을 다 지웠으면 앞 조각으로 돌아감 (시즌2의 → 시즌2)</summary>
+        void Unglue()
+        {
+            if (glued.Count == 0 || buffer.Count > 0 || tail.Length > 0) return;
+            PrevWord p = glued[glued.Count - 1];
+            glued.RemoveAt(glued.Count - 1);
+            buffer.AddRange(p.Keys);
+            segs.Clear();
+            segs.AddRange(p.Segs);
+            tail.Append(p.Tail);
+            wordMode = p.Mode;
+            wordAfterDigit = p.AfterDigit;
+            composeClosed = true;
+        }
+
+        Decision DecidePieces(bool hangulMode)
+        {
+            var l = glued.ConvertAll(p => new Detector.Piece { Keys = p.Keys, Segs = p.Segs, Tail = p.Tail });
+            l.Add(new Detector.Piece { Keys = buffer, Segs = segs, Tail = tail.ToString() });
+            return detector.DecidePieces(l, hangulMode);
+        }
+
+        /// <summary>떼어 둔 조각들이 화면에 찍힌 글자</summary>
+        string GluedText(bool hangulMode)
+        {
+            return string.Concat(glued.ConvertAll(p => (hangulMode ? Hangul.Join(Hangul.Compose(p.Keys, p.Segs)) : Detector.EnglishText(p.Keys)) + p.Tail));
         }
 
         /// <summary>지금 치는 단어를 바로 앞(숫자, 띄어쓴 영문 단어)까지 보고 판단. detector.Ignore 를 잠근 채로 부름</summary>
@@ -2460,12 +2541,13 @@ namespace HanEngAuto
         {
             if (afterCode)
             {
-                Decision j = hangulMode ? null : detector.Decide(buffer, false);
-                return j != null && j.Kind == ConvertKind.ToHangul && Detector.AfterCode(j.Converted) ? j : new Decision { Kind = ConvertKind.None };
+                return hangulMode ? new Decision { Kind = ConvertKind.None } : detector.DecideAfterCode(buffer);
             }
+            if (glued.Count > 0) return DecidePieces(hangulMode);
             IList<Stroke> prev = !hangulMode && history.Count > 0 && history[history.Count - 1].Mode == 0 ? history[history.Count - 1].Keys : null;
             Decision d = detector.DecideAfter(prev, wordAfterDigit, buffer, hangulMode, segs);
-            return S.Recheck && !wordAfterDigit ? detector.InFlow(d, buffer, hangulMode, flow) : d;   // 흐름 때문에 안 바꾼 단어는 앞 단어 다시 검사로 살아남 → 그게 꺼져 있으면 안 봄
+            if (!wordAfterDigit) d = detector.InFlow(d, buffer, hangulMode, flow);
+            return d.Kind == ConvertKind.None && hangulMode && tail.Length > 0 && char.IsDigit(tail[0]) ? DecidePieces(true) : d;   // ㅁ4 → a4
         }
 
         /// <summary>지금 치는 단어를 Space 로 끝내면 어떻게 바뀔지 미리 계산</summary>
@@ -2722,9 +2804,9 @@ namespace HanEngAuto
         /// </summary>
         bool RunTapHotkeys(int vk, Input prefix)
         {
-            bool undo = TapAny(S.UndoKeys, vk) && CanUndo;
-            bool conv = !undo && TapAny(S.ConvertKeys, vk) && ManualConvert(true);
-            bool sel = !undo && !conv && TapAny(S.SelKeys, vk);
+            bool undo = TapAny(S.Active(Settings.UndoKey), vk) && CanUndo;
+            bool conv = !undo && TapAny(S.Active(Settings.ConvertKey), vk) && ManualConvert(true);
+            bool sel = !undo && !conv && TapAny(S.Active(Settings.SelKey), vk);
             if (TestMode) Paths.Write("tap " + vk.ToString("X2") + " undo=" + undo + " conv=" + conv + " sel=" + sel + " buf=" + buffer.Count + " justSpaced=" + justSpaced + " hist=" + history.Count + " mode=" + Ime.GetMode() + " wordMode=" + wordMode);
             if (!undo && !conv && !sel) return false;
             if (prefix != null) prefix.Send();
@@ -2818,10 +2900,10 @@ namespace HanEngAuto
             // 사용자가 지정한 단축키
             if (!win)
             {
-                if (Any(S.UndoKeys, vk, ctrl, alt, shift) && CanUndo) { Undo(); return true; }
-                if (Any(S.ConvertKeys, vk, ctrl, alt, shift) && ManualConvert()) return true;
-                if (Any(S.SelKeys, vk, ctrl, alt, shift)) { RequestSelection(); return true; }
-                if (buffer.Count > 0 && Any(S.CancelKeys, vk, ctrl, alt, shift))
+                if (Any(S.Active(Settings.UndoKey), vk, ctrl, alt, shift) && CanUndo) { Undo(); return true; }
+                if (Any(S.Active(Settings.ConvertKey), vk, ctrl, alt, shift) && ManualConvert()) return true;
+                if (Any(S.Active(Settings.SelKey), vk, ctrl, alt, shift)) { RequestSelection(); return true; }
+                if (buffer.Count > 0 && Any(S.Active(Settings.CancelKey), vk, ctrl, alt, shift))
                 {
                     // 자동 변환 취소: 지금 치는 단어는 친 그대로 둠. Esc 만 누른 경우는 원래 키도 프로그램에 전달 (창 닫기 등)
                     SkipWord();
@@ -2846,7 +2928,7 @@ namespace HanEngAuto
 
             if (vk >= 0x41 && vk <= 0x5A)
             {
-                if (tail.Length > 0 && !SplitAfterDigit()) dirty = true;   // 숫자 뒤에 글자가 또 오면 변환하지 않음
+                if (tail.Length > 0 && !SplitAfterDigit()) { dirty = true; glued.Clear(); history.Clear(); }   // 더 나눌 수 없으면 변환하지 않음. 화면과 기억이 어긋나므로 앞 조각·앞 단어도 잊음
                 bool resend = false;
                 if (buffer.Count == 0)
                 {
@@ -2854,7 +2936,7 @@ namespace HanEngAuto
                     wordAfterDigit = afterDigit;
                     resend = KeepModeNow();          // 다른 입력칸으로 옮겼으면 첫 글자가 전달되기 전에 한/영을 맞춤
                     wordMode = resend ? CachedMode : Ime.GetMode();
-                    dirty = wordMode < 0;
+                    dirty = wordMode < 0 || glued.Count > 0 && glued[0].Mode != wordMode;   // 한 단어 안에서 한/영이 바뀌었으면 화면 글자를 모름
                     if (wordMode >= 0) CachedMode = wordMode;
                 }
                 bool capsOn = Native.CapsLockOn();
@@ -2888,10 +2970,10 @@ namespace HanEngAuto
                 last = null;
                 bool wasTail = tail.Length > 0;
                 if (wasTail) tail.Length--;
-                else if (buffer.Count > 0) Backspace();
-                else { history.Clear(); koreanBefore = false; aposHead = null; flow = 0; }   // 띄어쓰기를 지움 → 앞 단어와 이어지지 않음
+                else if (buffer.Count > 0) { Backspace(); Unglue(); }   // 숫자 뒤에 잘못 친 글자를 다 지우면 앞 조각으로 돌아감
+                else { history.Clear(); koreanBefore = false; aposHead = null; afterCode = false; flow = 0; }   // 띄어쓰기를 지움 → 앞 단어와 이어지지 않음
                 UpdatePreview();
-                if (wasTail) Composing = false;
+                if (wasTail) { Composing = false; composeClosed = true; }   // 숫자 앞의 글자는 이미 확정됨
                 return false;
             }
 
@@ -2899,7 +2981,7 @@ namespace HanEngAuto
             if (trig != null) return OnTrigger(vk, trig);
 
             char tc = TailChar(vk, shift);
-            if (tc != '\0' && S.TailIgnore && buffer.Count > 0)
+            if (tc != '\0' && buffer.Count > 0)
             {
                 tail.Append(tc);
                 last = null;
@@ -2909,7 +2991,7 @@ namespace HanEngAuto
             }
 
             // 닫는 따옴표('안녕')나 it's 의 ' 앞에서 바로 바뀌는 말이면 문장부호처럼 바꿈
-            if (vk == 0xDE && !shift && buffer.Count > 0 && !dirty && S.AutoConvert && S.PunctKeys.Count > 0 && TryConvert(vk, "'"))
+            if (vk == 0xDE && !shift && buffer.Count > 0 && !dirty && S.AutoConvert && S.Active(Settings.PunctKey).Count > 0 && TryConvert(vk, "'"))
             {
                 ClearWord();
                 tail.Length = 0;
@@ -2920,7 +3002,7 @@ namespace HanEngAuto
             if (vk == 0xDE && !shift && buffer.Count > 0 && tail.Length == 0 && !dirty && !skipWord && aposHead == null)
             {
                 var head = new PrevWord { Keys = new List<Stroke>(buffer), Tail = "", Mode = wordMode, Segs = new List<int>(segs) };
-                var before = new List<PrevWord>(history);
+                var before = glued.Count > 0 ? new List<PrevWord>() : new List<PrevWord>(history);   // 숫자 앞 조각이 사이에 있으면 앞 단어까지 같이 지울 수 없음
                 int f = Detector.NextFlow(flow, detector.LanguageOf(buffer, wordMode == 1));
                 Reset();
                 flow = f;
@@ -2945,7 +3027,8 @@ namespace HanEngAuto
                 if (!converted)
                 {
                     last = null;
-                    if (trig == " " && buffer.Count > 0 && !dirty && !skipWord && wordMode >= 0)
+                    bool whole = glued.Count == 0 && !afterCode;   // 숫자를 낀 말은 조각만 기억하면 엉뚱한 곳을 지우게 됨
+                    if (trig == " " && whole && buffer.Count > 0 && !dirty && !skipWord && wordMode >= 0)
                     {
                         // 안 바뀐 단어는 기억: 다음 단어가 바뀔 때 다시 검사하고, "지금 바로 변환" 으로도 바꿀 수 있음
                         history.Add(new PrevWord { Keys = new List<Stroke>(buffer), Tail = tail.ToString(), Mode = wordMode, Segs = new List<int>(segs), Flow = flow });
@@ -2973,7 +3056,7 @@ namespace HanEngAuto
             bool punct = trig.Length == 1 && ".,?!".IndexOf(trig[0]) >= 0;
             if (buffer.Count > 0)
             {
-                if (!punct || dirty || skipWord || wordMode < 0) return false;
+                if (!punct || dirty || skipWord || wordMode < 0 || glued.Count > 0 || afterCode) return false;
                 history.Add(new PrevWord { Keys = new List<Stroke>(buffer), Tail = tail + trig, Mode = wordMode, Segs = new List<int>(segs), Flow = flow, Punct = 1, Open = true });
                 if (history.Count > MaxRecheck) history.RemoveAt(0);
                 koreanBefore = false;
@@ -2995,7 +3078,7 @@ namespace HanEngAuto
         /// </summary>
         string TriggerText(int vk, bool ctrl, bool alt, bool shift)
         {
-            foreach (List<HotKey> keys in new[] { S.TriggerKeys, S.PunctKeys })
+            foreach (List<HotKey> keys in new[] { S.TriggerKeys, S.Active(Settings.PunctKey) })
                 foreach (HotKey hk in keys)
                 {
                     bool loose = !hk.Ctrl && !hk.Alt && (hk.Vk == VK_SPACE || hk.Vk == VK_RETURN || hk.Vk == VK_TAB);
@@ -3025,6 +3108,7 @@ namespace HanEngAuto
             segs.Add(0);
             aposHead = null;
             afterCode = false;
+            glued.Clear();
             composeClosed = false;
             skipWord = false;
             Composing = false;
@@ -3090,7 +3174,7 @@ namespace HanEngAuto
                 buffer.RemoveRange(segStart + last, seg.Count - last);            // 확정된 글자 하나 통째로
                 if (buffer.Count == segStart && segs.Count > 1) segs.RemoveAt(segs.Count - 1);
             }
-            if (buffer.Count == 0) { PrevWord head = aposHead; bool code = afterCode; ClearWord(); aposHead = head; afterCode = code; dirty = false; }   // don'r 을 지우고 don't 로 다시 쳐도 되게
+            if (buffer.Count == 0) { PrevWord head = aposHead; bool code = afterCode; var front = new List<PrevWord>(glued); ClearWord(); aposHead = head; afterCode = code; glued.AddRange(front); dirty = false; }   // don'r 을 지우고 don't 로 다시 쳐도 되게
         }
 
         /// <summary>
@@ -3100,7 +3184,7 @@ namespace HanEngAuto
         int WordModeNow(int mode, Decision shortForm = null)
         {
             if (mode < 0) return -1;
-            string t = tail.ToString(), eng = Detector.EnglishText(buffer) + t, han = Hangul.Join(Hangul.Compose(buffer, segs)) + t;
+            string t = tail.ToString(), eng = GluedText(false) + Detector.EnglishText(buffer) + t, han = GluedText(true) + Hangul.Join(Hangul.Compose(buffer, segs)) + t;
             if (shortForm != null) { eng = shortForm.Converted + t; han = shortForm.Original + t; }
             int want = Math.Max(eng.Length, han.Length);
             foreach (PrevWord p in history) want += p.Keys.Count + p.Tail.Length + 1;
@@ -3154,7 +3238,7 @@ namespace HanEngAuto
             var before = new StringBuilder();
             var after = new StringBuilder();
             int extraDelete = 0;
-            if (S.Recheck && !d.Mixed)   // 'ai가' 처럼 일부만 바꾼 단어는 앞 단어를 다시 보지 않음 (앞 단어 판단 기준이 안 맞음)
+            if (!d.Mixed)   // 'ai가' 처럼 일부만 바꾼 단어는 앞 단어를 다시 보지 않음 (앞 단어 판단 기준이 안 맞음)
             {
                 var picked = new List<KeyValuePair<PrevWord, Decision>>();
                 lock (detector.Ignore)
@@ -3240,7 +3324,7 @@ namespace HanEngAuto
             int mode = Ime.GetMode();
             if (buffer.Count > 0)
             {
-                if (dirty || (mode = WordModeNow(mode)) < 0) return false;
+                if (dirty || glued.Count > 0 || (mode = WordModeNow(mode)) < 0) return false;
                 keys = new List<Stroke>(buffer); t = tail.ToString(); after = ""; flipSegs = new List<int>(segs);
             }
             else if (justSpaced && history.Count > 0)

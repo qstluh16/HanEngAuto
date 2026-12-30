@@ -57,6 +57,22 @@ namespace HanEngAuto
             if (c.IsHandleCreated) SetWindowTheme(c.Handle, "DarkMode_Explorer", null);
         }
 
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr rgn, uint flags);
+
+        /// <summary>안의 여러 칸을 바꾸는 동안 그리지 않다가 끝난 뒤 한 번만 그림 (깜빡임 없이, 빠르게)</summary>
+        public static void DrawOnce(Control c, Action change)
+        {
+            if (!c.IsHandleCreated || !c.Visible) { change(); return; }
+            SendMessage(c.Handle, 0x0B /*WM_SETREDRAW*/, IntPtr.Zero, IntPtr.Zero);
+            try { change(); }
+            finally
+            {
+                SendMessage(c.Handle, 0x0B, (IntPtr)1, IntPtr.Zero);
+                RedrawWindow(c.Handle, IntPtr.Zero, IntPtr.Zero, 0x585 /*INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW | FRAME*/);
+            }
+        }
+
         /// <summary>안의 내용을 바꾸는 동안 페이지가 다른 곳으로 스크롤되지 않게 함</summary>
         public static void KeepScroll(Control c, Action change)
         {
@@ -98,6 +114,21 @@ namespace HanEngAuto
     /// <summary>위에서 아래로 쌓이는 스크롤 화면 (메뉴 하나)</summary>
     sealed class Page : FlowLayoutPanel
     {
+        /// <summary>크기와 자리를 정하는 일들. 창 크기나 모니터 배율이 바뀌면 만든 순서대로 다시 함</summary>
+        public List<Action> Sizes;
+        public bool Stale;   // 안 보이는 동안 창 크기가 바뀜 → 보일 때 다시 맞춤
+
+        public void Fit()
+        {
+            Stale = false;
+            Theme.DrawOnce(this, delegate
+            {
+                SuspendLayout();
+                foreach (Action a in Sizes) a();
+                ResumeLayout();
+            });
+        }
+
         public Page()
         {
             FlowDirection = FlowDirection.TopDown;
@@ -176,12 +207,17 @@ namespace HanEngAuto
         {
             this.look = look;
             Text = text;
-            Font = font;
             Cursor = Cursors.Hand;
             Margin = Padding.Empty;
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
-            Size = new Size(TextRenderer.MeasureText(text, font).Width + font.Height, (int)(font.Height * 1.8f));
+            Fit(font);
+        }
+
+        public void Fit(Font font)
+        {
+            Font = font;
+            Size = new Size(TextRenderer.MeasureText(Text, font).Width + font.Height, (int)(font.Height * 1.8f));
         }
 
         public bool Selected { get { return selected; } set { if (selected != value) { selected = value; Invalidate(); } } }
@@ -222,18 +258,22 @@ namespace HanEngAuto
         int index;
         public event EventHandler SelectedIndexChanged;
 
-        public Picker(string[] items, Font font)
+        public Picker(string[] items)
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Selectable, true);
             this.items = items;
-            Font = font;
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleRole = AccessibleRole.ComboBox;
+            Text = items[0];
+        }
+
+        public void Fit(Font font)
+        {
+            Font = font;
             int w = 0;
             foreach (string s in items) w = Math.Max(w, TextRenderer.MeasureText(s, font).Width);
             Size = new Size(w + font.Height * 2, (int)(font.Height * 1.8f));
-            Text = items[0];
         }
 
         public int SelectedIndex
@@ -305,22 +345,29 @@ namespace HanEngAuto
     class Field : Panel
     {
         public readonly TextBox Box = new TextBox { BorderStyle = BorderStyle.None };
+        readonly int lines;
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
 
-        public Field(Font font, int width, int lines = 1, string hint = null)
+        public Field(int lines = 1, string hint = null)
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Margin = Padding.Empty;
             BackColor = Theme.Bg;
-            Box.Font = font; Box.BackColor = Theme.Bg; Box.ForeColor = Theme.Ink;
+            Box.BackColor = Theme.Bg; Box.ForeColor = Theme.Ink;
+            this.lines = lines;
             Box.Multiline = Box.AcceptsReturn = lines > 1;
-            int pad = font.Height / 2, h = lines > 1 ? font.Height * lines : Box.PreferredHeight;
-            Size = new Size(width, Math.Max((int)(font.Height * 1.8f), h + pad));
-            Box.Bounds = new Rectangle(pad, (Height - h) / 2, width - pad * 2, h);
             Controls.Add(Box);
             Box.GotFocus += delegate { Invalidate(); };
             Box.LostFocus += delegate { Invalidate(); };
             if (hint != null) Box.HandleCreated += delegate { SendMessage(Box.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, hint); };
+        }
+
+        public void Fit(Font font, int width)
+        {
+            Box.Font = font;
+            int pad = font.Height / 2, h = lines > 1 ? font.Height * lines : Box.PreferredHeight;
+            Size = new Size(width, Math.Max((int)(font.Height * 1.8f), h + pad));
+            Box.Bounds = new Rectangle(pad, (Height - h) / 2, width - pad * 2, h);
         }
 
         protected override void OnMouseDown(MouseEventArgs e) { Box.Focus(); base.OnMouseDown(e); }
@@ -334,7 +381,7 @@ namespace HanEngAuto
         int value;
         public event EventHandler ValueChanged;
 
-        public NumBox(Font font, int min, int max) : base(font, (int)(font.Height * 3.6f))
+        public NumBox(int min, int max)
         {
             this.min = min; this.max = max; value = min;
             Box.TextAlign = HorizontalAlignment.Center;
@@ -355,6 +402,8 @@ namespace HanEngAuto
             Box.Leave += delegate { Box.Text = value.ToString(); };
         }
 
+        public void Fit(Font font) { Fit(font, (int)(font.Height * 3.6f)); }
+
         public int Value { get { return value; } set { Box.Text = Math.Max(min, Math.Min(max, value)).ToString(); } }
     }
 
@@ -362,55 +411,52 @@ namespace HanEngAuto
     sealed class RowPanel : Panel
     {
         readonly string title, desc;
-        readonly Font fTitle, fDesc;
+        readonly Btn hint;
         readonly Control right, below;
-        readonly int left, u;
+        Font fTitle, fDesc;
+        int left, u, descH;
         bool on = true;
 
-        public RowPanel(string title, string desc, Btn hint, Control right, Control below, Font fTitle, Font fDesc, int width, int indent)
+        public RowPanel(string title, string desc, Btn hint, Control right, Control below)
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            this.title = title; this.desc = desc; this.right = right; this.below = below; this.fTitle = fTitle; this.fDesc = fDesc;
-            left = indent;
-            u = fTitle.Height;
+            this.title = title; this.desc = desc; this.hint = hint; this.right = right; this.below = below;
             Margin = Padding.Empty;
-            Width = width;
-            Height = TextH + u;
-            if (hint != null)
-            {
-                hint.Size = new Size((int)(u * 0.95f), (int)(u * 0.95f));
-                hint.Location = new Point(left + TextRenderer.MeasureText(title, fTitle, Size.Empty, TextFormatFlags.NoPadding).Width + u / 3, u / 2 + 1);
-                hint.AccessibleName = title + " 설명";
-                Controls.Add(hint);
-            }
-            if (right != null)
-            {
-                if (right is Toggle) right.Text = title; else right.AccessibleName = title;
-                right.Location = new Point(width - right.Width, (Height - right.Height) / 2);
-                Controls.Add(right);
-            }
-            if (below != null)
-            {
-                below.Location = new Point(left, u / 2 + TextH + u / 3);
-                Controls.Add(below);
-                below.SizeChanged += delegate { Fit(); };
-                Fit();
-            }
+            if (hint != null) { hint.AccessibleName = title + " 설명"; Controls.Add(hint); }
+            if (right != null) { if (right is Toggle) right.Text = title; else right.AccessibleName = title; Controls.Add(right); }
+            if (below != null) { Controls.Add(below); below.SizeChanged += delegate { Height = below.Bottom + u / 3; }; }
         }
 
-        int DescTop { get { return u / 2 + fTitle.Height + u / 8; } }
-        int TextH { get { return DescTop - u / 2 + fDesc.Height; } }
-        void Fit() { Height = below.Bottom + u / 3; }
+        /// <summary>오른쪽·아래쪽 컨트롤의 크기를 먼저 맞춘 뒤 부를 것</summary>
+        public void Fit(Font fTitle, Font fDesc, int width, int indent)
+        {
+            this.fTitle = fTitle; this.fDesc = fDesc;
+            left = indent;
+            u = fTitle.Height;
+            // 창이 좁으면 설명을 자르지 않고 줄을 바꿈
+            descH = TextRenderer.MeasureText(desc, fDesc, new Size(TextW(width), 0), DescFlags).Height;
+            if (below != null) below.Location = new Point(left, u / 2 + TextH + u / 3);
+            Size = new Size(width, below != null ? below.Bottom + u / 3 : TextH + u);
+            if (right != null) right.Location = new Point(width - right.Width, ((below != null ? TextH + u : Height) - right.Height) / 2);
+            if (hint == null) return;
+            hint.Size = new Size((int)(u * 0.95f), (int)(u * 0.95f));
+            hint.Location = new Point(left + TextRenderer.MeasureText(title, fTitle, Size.Empty, TextFormatFlags.NoPadding).Width + u / 3, u / 2 + 1);
+        }
 
-        /// <summary>끄면 글자가 흐려지고 컨트롤을 못 씀 (? 설명은 계속 볼 수 있음)</summary>
-        public bool On { set { if (on == value) return; on = value; right.Enabled = value; Invalidate(); } }
+        const TextFormatFlags DescFlags = TextFormatFlags.NoPadding | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+        int DescTop { get { return u / 2 + u + u / 8; } }
+        int TextH { get { return DescTop - u / 2 + descH; } }
+        int TextW(int width) { return width - left - (right == null ? 0 : right.Width + u / 2); }
+
+        /// <summary>끄면 글자가 흐려지고 컨트롤을 못 씀 (? 설명과, 아래 칸이 있으면 오른쪽 스위치는 계속 쓸 수 있음)</summary>
+        public bool On { set { if (on == value) return; on = value; (below ?? right).Enabled = value; Invalidate(); } }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            int w = (right == null ? Width : right.Left - u / 2) - left;
+            int w = TextW(Width);
             var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
             TextRenderer.DrawText(e.Graphics, title, fTitle, new Rectangle(left, u / 2, w, fTitle.Height), on ? Theme.Ink : Theme.Dim, flags);
-            TextRenderer.DrawText(e.Graphics, desc, fDesc, new Rectangle(left, DescTop, w, fDesc.Height), on ? Theme.Sub : Theme.Dim, flags);
+            TextRenderer.DrawText(e.Graphics, desc, fDesc, new Rectangle(left, DescTop, w, descH), on ? Theme.Sub : Theme.Dim, DescFlags);
             using (var p = new Pen(Theme.Line)) e.Graphics.DrawLine(p, 0, Height - 1, Width, Height - 1);
         }
     }
@@ -425,23 +471,29 @@ namespace HanEngAuto
     sealed class EntryList : ListBox
     {
         readonly string button;
-        readonly int buttonW, maxRows;
+        readonly int maxRows;
+        int buttonW;
         public event Action<Entry> Pressed;
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
 
-        public EntryList(Font font, int width, string button, int maxRows)
+        public EntryList(string button, int maxRows)
         {
             this.button = button; this.maxRows = maxRows;
-            Font = font;
             DrawMode = DrawMode.OwnerDrawFixed;
-            ItemHeight = Math.Min(255, (int)(font.Height * 2.5f));
             IntegralHeight = false;
             BorderStyle = BorderStyle.None;
             BackColor = Theme.Bg; ForeColor = Theme.Ink;
             Margin = Padding.Empty;
-            Size = new Size(width, 0);
-            buttonW = TextRenderer.MeasureText(button, font).Width + font.Height;
             Theme.Bars(this);
+        }
+
+        public void Fit(Font font, int width)
+        {
+            Font = font;
+            ItemHeight = Math.Min(255, (int)(font.Height * 2.5f));
+            buttonW = TextRenderer.MeasureText(button, font).Width + font.Height;
+            Size = new Size(width, Math.Min(maxRows, Items.Count) * ItemHeight);
+            Invalidate();
         }
 
         public void Fill(List<Entry> list)

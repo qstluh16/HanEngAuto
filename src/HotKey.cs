@@ -281,7 +281,7 @@ namespace HanEngAuto
             Color fill = capturing ? Theme.Soft : BackColor;
             Color border = capturing || (Focused && ShowFocusCues) ? Theme.Blue : add ? Theme.Off : fill;
             if (border != BackColor) Theme.Box(e.Graphics, ClientRectangle, Font.Height * 0.38f, fill, border, add && !capturing);
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, capturing || add ? Theme.Blue : Theme.Ink,
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, !Enabled ? Theme.Dim : capturing || add ? Theme.Blue : Theme.Ink,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
@@ -296,16 +296,20 @@ namespace HanEngAuto
         public Func<HotKey, string> Validate;
         public event EventHandler Changed;
 
-        public KeyList(Font font, Color back, int width)
+        public KeyList(Color back)
         {
-            Font = font;
             BackColor = back;
-            Width = width;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            MaximumSize = new Size(width, 0);
             WrapContents = true;
             Margin = Padding.Empty;
+        }
+
+        public void Fit(Font font, int width)
+        {
+            MaximumSize = new Size(width, 0);
+            if (Font == font) return;
+            Font = font;
             Rebuild();
         }
 
