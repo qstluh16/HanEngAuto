@@ -16,16 +16,16 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("한영 자동 전환")]
 [assembly: AssemblyProduct("한영 자동 전환")]
 [assembly: AssemblyDescription("한/영 모드를 잘못 두고 친 단어를 자동으로 고쳐 주는 입력 보조 프로그램")]
-[assembly: AssemblyVersion("1.6.1.0")]
-[assembly: AssemblyFileVersion("1.6.1.0")]
-[assembly: AssemblyInformationalVersion("1.6.1")]
+[assembly: AssemblyVersion("1.6.2.0")]
+[assembly: AssemblyFileVersion("1.6.2.0")]
+[assembly: AssemblyInformationalVersion("1.6.2")]
 
 namespace HanEngAuto
 {
     static class AppInfo
     {
         public const string Name = "한영 자동 전환";
-        public const string Version = "1.6.1";
+        public const string Version = "1.6.2";
         public const string Title = Name + " v" + Version;
     }
 
@@ -2558,7 +2558,7 @@ namespace HanEngAuto
             Decision d;
             lock (detector.Ignore) d = (wordMode == 1 ? ShortForm() : null) ?? DecideWord(wordMode == 1);
             // 한국어를 치는 중일 수 있으면(힘ㅇ = glad, 뭉 = and) 미리 띄우지 않음. 띄어쓰기로 단어가 끝나면 그때 바뀜
-            if ((d.Kind == ConvertKind.ToEnglish || buffer.Count == 1) && !d.Forced && Detector.MaybeTypingKorean(buffer, segs)) { SetPreview(null); return; }
+            if ((d.Kind == ConvertKind.ToEnglish || buffer.Count == 1) && !d.Forced && Detector.MaybeTypingKorean(buffer, segs) && !Detector.AllShift(buffer)) { SetPreview(null); return; }   // SNS(눈) 는 전부 Shift 로 쳤으니 한국어를 치는 중이 아님
             SetPreview(d.Kind == ConvertKind.None ? null : d.Converted + tail);
         }
 

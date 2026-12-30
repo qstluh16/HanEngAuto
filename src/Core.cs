@@ -640,6 +640,13 @@ namespace HanEngAuto
             return AllCommon(Hangul.Compose(head, hs));
         }
 
+        /// <summary>두 글자 넘게 전부 Shift 를 누르고 쳤는지</summary>
+        public static bool AllShift(IList<Stroke> keys)
+        {
+            foreach (var k in keys) if (!k.Shift) return false;
+            return keys.Count > 1;
+        }
+
         /// <summary>대문자가 중간에만 있음 (goTd = 했ㅇ): 영어가 아니라 쌍자음을 친 것</summary>
         static bool OddCase(string eng)
         {
@@ -726,7 +733,7 @@ namespace HanEngAuto
             if (keys.Count == 0) return false;
             foreach (var k in keys) if (k.Caps) return false;
             string lower = EnglishText(keys).ToLowerInvariant();
-            if (EnglishShift(keys) && IsEnglishWord(lower) || Acronym(keys, lower, Hangul.Compose(keys))) return false;   // So, For, God, SNS
+            if (EnglishShift(keys) && IsEnglishWord(lower) || Acronym(keys, lower, Hangul.Compose(keys)) || CapitalOne(keys, Hangul.Compose(keys))) return false;   // So, For, God, SNS, Sns
             if (Ignore.Contains(lower) || SessionIgnore.Contains(lower) || ForceEnglish.Contains(lower) || NotKorean.Contains(lower) || Terminal && Commands.Contains(lower)) return false;
             List<Syllable> syl = Hangul.Compose(keys);
             // ㅋㅋ ㅠㅠ ㅜㅜ ㅎㅎㅎ + 한국어 (gg 는 게임에서 영어로 많이 써서 세 번부터)
@@ -804,7 +811,7 @@ namespace HanEngAuto
         {
             // SV, EV: 첫 글쇠가 Shift 를 눌러도 한글이 그대로면(ㄴㅍ) 일부러 누른 것. 같은 글자(SS, GG)와 채팅 말(DW = ㅇㅈ, AC = ㅁㅊ)은 뺌
             bool meant = PlainKey(lower[0]) && lower.Trim(lower[0]) != "" && lower != "ac" && !ChatJamo.Contains(lower);
-            if (keys.Count < 2 || keys.Count > 5 || OnlyOneJamoKind(lower) && !meant && !ShiftAcronyms.Contains(lower) && !CapsAcronyms.Contains(lower)) return false;
+            if (keys.Count < 2 || keys.Count > 5 && !meant || OnlyOneJamoKind(lower) && !meant && !ShiftAcronyms.Contains(lower) && !CapsAcronyms.Contains(lower)) return false;
             bool changes = false, laugh = true, broken = false;
             foreach (var k in keys)
             {
@@ -813,7 +820,15 @@ namespace HanEngAuto
                 if ("zgbnm".IndexOf(k.Key) < 0) laugh = false;
             }
             foreach (var s in syl) if (!s.Complete) broken = true;
-            return (!laugh || CapsAcronyms.Contains(lower)) && (!changes || broken && (keys.Count >= 3 || meant || ShiftAcronyms.Contains(lower)) || keys.Count >= 4 && IsEnglishWord(lower) || keys.Count >= 3 && CapsAcronyms.Contains(lower));
+            return (!laugh || CapsAcronyms.Contains(lower)) && (!changes || meant && keys.Count >= 3 || lower == "ep" || lower == "sp" || broken && (keys.Count >= 3 || meant || ShiftAcronyms.Contains(lower)) || keys.Count >= 4 && IsEnglishWord(lower) || keys.Count >= 3 && CapsAcronyms.Contains(lower));
+        }
+
+        /// <summary>한 글자짜리 한글을 첫 글쇠만 Shift 로 침 (Sns = 눈, Xl = 티): Shift 를 눌러도 한글이 같은 글쇠라 한국어면 누를 이유가 없음. 두 글자부터는(Dkssud) 잘못 누른 한국어가 더 많다고 보고 그대로 바꿈</summary>
+        static bool CapitalOne(IList<Stroke> keys, List<Syllable> syl)
+        {
+            if (keys.Count < 2 || syl.Count != 1 || !keys[0].Shift || !PlainKey(keys[0].Key)) return false;
+            for (int i = 1; i < keys.Count; i++) if (keys[i].Shift) return false;
+            return true;
         }
 
         /// <summary>대문자 한 글자 뒤에 붙는 한 글자 낱말 (M창, B급, H씬, A형, T팀). 아무 글자나 받으면 Geo 가 G대, Neo 가 N대로 바뀜</summary>
@@ -1246,6 +1261,9 @@ namespace HanEngAuto
             return known || caps || LooksEnglish(p) && EnglishScore(p) > 0;
         }
 
+        /// <summary>받침 있는 한글 한 글자와 키가 겹치는 약어: 눈 맨 운 펜 센 롱 봉 폰 친 궁. 낫는(skt)·신는(tls)·든가(ems) 처럼 틀린 조사가 말이 되는 것은 뺌</summary>
+        static readonly HashSet<string> Clashing = Set("sns aos dns vps tps fhd qhd vhs cls rnd");
+
         /// <summary>받침 있는 글자 뒤에 올 수 없는 조사인지 (눈는, 눈를 → sns는, sns를)</summary>
         static bool WrongJosa(List<Syllable> syl, string josa)
         {
@@ -1341,7 +1359,8 @@ namespace HanEngAuto
                 bool circles = Circles(shownHead) && AllCommon(tsyl);   // OOO기, OO는
                 bool known = circles || mixer || noun != "" && Pairs.Contains(p + noun) || unit && Units.Contains(p);
                 if (!known && (unit || split < 2)) continue;   // 영어는 2글자 이상
-                if (p == "sns" && (plain && WrongJosa(Hangul.Compose(Part(keys, 0, split)), josa) || josa[0] == '라' && Quote(josa))) known = true;   // sns 는 눈과 겹쳐서 단어 목록에 없음. 눈라고 는 틀린 말(눈이라고)
+                // sns(눈)·aos(맨) 는 한글과 겹쳐서 단어 목록에 없음: 받침에 안 맞는 조사(맨를, 눈라고)면 영어. 눈가·센가·친가 는 있는 말
+                if (Clashing.Contains(p) && (plain && (keys[0].Shift && PlainKey(p[0]) || WrongJosa(Hangul.Compose(Part(keys, 0, split)), josa) && han != "눈가" && han != "센가" && han != "친가") || josa[0] == '라' && Quote(josa))) known = true;
                 if (josa.Length > 1 && Joined(p) && !AllCommon(Hangul.Compose(Part(keys, 0, split)))) known = true;   // wutheringwaves하지마. 밋밋했지만(alt+alt+got)은 한국어
                 // 대문자가 뒤쪽에만 있으면 영어가 아니라 쌍받침을 친 한국어 (쳤다 = cuTek → cuT다, 했을 = goTdmf → goT을 이던 문제)
                 if (shownHead != p && shownHead != p.ToUpperInvariant() && shownHead.Substring(1) != p.Substring(1)
@@ -1418,7 +1437,7 @@ namespace HanEngAuto
                 // 영문 상태에서 친 글자 -> 한글로 바꿀지
                 // Shift 를 잘못 눌러도(QLdir) 쌍자음이 없는 키(L=ㅣ 등)는 한글이 똑같으므로 그대로 판단 → 삐약
                 bool koreanShift = KoreanShift(keys) && AllCommon(syl);
-                if (!koreanShift && (TypedEnglish(lower, han) || Unstretched(lower) != null || Level < 2 && Acronym(keys, lower, syl))) return none;
+                if (!koreanShift && (TypedEnglish(lower, han) || Unstretched(lower) != null || Level < 2 && (Acronym(keys, lower, syl) || CapitalOne(keys, syl)))) return none;
                 Decision mixed = MixedJosa(keys, false, eng, lower, han, keys.Count);
                 if (koreanShift && syl.Count > 1) return mixed ?? new Decision { Kind = ConvertKind.ToHangul, Converted = han, Original = eng, DisplayedLength = keys.Count, KeyString = lower };
                 // ㅋㅋㅋㅋ ㅠㅠㅠ 만 친 경우: 영어로는 안 쓰는 길이만 (zzz, ggg 는 그대로)
