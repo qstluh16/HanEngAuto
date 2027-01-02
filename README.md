@@ -1,7 +1,7 @@
-# 한영 자동 전환 v1.6.2
+# 한영 자동 전환 v1.6.3
 
 한/영 모드를 잘못 둔 채 타이핑했을 때 단어를 자동으로 고쳐 주는 Windows 프로그램입니다.
-**`한영 자동 전환` 파일 하나만 있으면 됩니다.** 설치는 필요 없고(Windows 기본 .NET Framework 4 사용), 설정은 `%APPDATA%\HanEngAuto`에 자동 저장됩니다.
+**`한영 자동 전환` 파일 하나만 있으면 됩니다.** 설치는 필요 없고, 설정은 `%APPDATA%\HanEngAuto`에 자동 저장됩니다.
 
 **다운로드:** [Releases](../../releases/latest) 에서 최신 `HanEngAuto` exe 를 받아 실행하세요. Windows 10·11.
 서명되지 않은 개인 제작 프로그램이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다 — **추가 정보 → 실행**.
@@ -112,23 +112,23 @@
 - 영문 표기(알파벳 3글자 이상)는 영어 단어로 취급 → 영문 상태에서 쳐도 한글로 안 바뀜 (`dplus`)
 - 추가 규칙: 한 글자 단어 금지, 띄어쓰기 없는 한글만, 모욕·비하 표현 금지. 표기의 자판 키가 영어 단어와 겹치면 `build.bat test` 가 실패함
 - 수집 방법: 아카라이브·디시인사이드·레딧 등 공개 커뮤니티에서 널리 쓰이는 표현을 사람이 단어 단위로 정리. 게시글 크롤링·복제는 하지 않음 (이용약관·robots 정책·저작권·개인정보 존중)
-- 업데이트: 줄을 추가 → `build.bat test` 로 검사 → `build.bat` 으로 다시 빌드. 일시적 유행어는 신뢰도 `하`로 두고 주기적으로 정리
+- 업데이트: 줄을 추가 → `build.bat test` 로 검사 → `rust` 폴더에서 다시 빌드. 일시적 유행어는 신뢰도 `하`로 두고 주기적으로 정리
 
 ## 빌드
 
-```bash
-build.bat
-```
+v1.6.3 부터 공개하는 exe 는 `rust` 폴더의 러스트판입니다. Rust(`x86_64-pc-windows-gnu`)와 MinGW(`windres`)가 필요합니다. 저장소 경로에 한글이 있으면 `CARGO_TARGET_DIR` 을 영문 경로로 지정하세요.
 
 ```bash
-build.bat test
+cd rust
+cargo build --release
+cargo test --release
 ```
 
-```bash
-build.bat icon
-```
+소스: `rust/src/core.rs`(조합·판별), `engine.rs`(후킹·변환), `app.rs`(트레이·알림), `guard.rs`(자동 일시 정지), `form.rs`(설정 창), `updater.rs`(업데이트). 단어 목록과 아이콘은 `src` 폴더의 것을 같이 씁니다.
 
-소스: `src/Core.cs`(조합·판별), `src/App.cs`(트레이·후킹·IME·알림·커서), `src/Guard.cs`(자동 일시 정지), `src/MainForm.cs`(설정 창), `src/Updater.cs`(업데이트), `src/Words.cs`(단어 목록 읽기), `tools/MakeIcon.cs`(아이콘 생성).
+v1.6.2 까지의 C# 원본은 `src` 에 남아 있고 더 고치지 않습니다. `build.bat` 으로 빌드, `build.bat test` 로 단어 목록까지 검사합니다.
+
+C# 소스: `src/Core.cs`(조합·판별), `src/App.cs`(트레이·후킹·IME·알림·커서), `src/Guard.cs`(자동 일시 정지), `src/MainForm.cs`(설정 창), `src/Updater.cs`(업데이트), `src/Words.cs`(단어 목록 읽기), `tools/MakeIcon.cs`(아이콘 생성).
 
 ## 제한 사항
 
@@ -142,6 +142,14 @@ build.bat icon
 
 ## 변경 기록
 
+- **v1.6.3**:
+  - 프로그램을 러스트로 다시 만들었습니다. 기능, 설정, 단어 목록은 그대로이고 .NET Framework 가 필요 없습니다.
+  - 띄어쓰기를 지우고 이어 친 단어의 뒷부분만 바뀌던 문제를 고쳤습니다: `ba` 띄고 지우고 `ck` → `ba차`
+  - 되돌린 단어를 이어 치면 뒷부분만 바뀌던 문제를 고쳤습니다: `th`(소)를 되돌리고 `en` → `th두`
+  - 영문 상태에서 자동 변환 취소 키(Esc)를 누른 뒤, 다 지우고 새로 친 단어도 안 바뀌던 문제를 고쳤습니다.
+  - 숫자를 친 뒤 다른 자리로 옮겨 친 말을 숫자에 붙은 말로 보던 문제를 고쳤습니다.
+  - `Ctrl` 이나 `Shift` 하나를 단축키로 쓸 때 `Ctrl + 클릭`, `Ctrl + 휠`, `Ctrl + Shift` 에도 동작하던 문제와, `Ctrl` 하나로 바꾸면 깨진 글자가 섞이던 문제를 고쳤습니다.
+  - 매크로 같은 다른 프로그램이 글자를 넣으면 치던 단어를 잊습니다 (엉뚱한 글자를 지우지 않게).
 - **v1.6.2**:
   - Shift 를 눌러도 한글이 똑같은 글쇠를 Shift 와 함께 치면 영어로 봅니다. 영문 상태에서 `Sns`(눈), `Xl`(티)을 그대로 두고, `VPS`, `GOG`, `QHD`와 여섯 글자가 넘는 대문자도 알아봅니다. `짱`(WKD)처럼 Shift 를 늦게 뗀 한글은 그대로 한글입니다.
   - 받침에 안 맞는 조사가 붙으면 앞말을 영어로 봅니다: `aosfmf` → `aos를`(맨를), `dnsrk` → `dns가`(운가). `sns`, `vps`, `tps`, `fhd`, `qhd`, `vhs`, `cls`, `rnd`도 됩니다.
